@@ -13,5 +13,6 @@
     "build": "npm -w @madad/shared run build && npm -w @madad/api run build && npm -w @madad/web run build",
     "test": "npm -w @madad/api test",
     "vercel-build": "npm -w @madad/api run hosted:setup && npm -w @madad/web run build"
-  }
+  },
+  "type": "module"
 }
