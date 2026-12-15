@@ -1,0 +1,26 @@
+# تشغيل مَدَد: قاعدة البيانات + الخادم + الواجهة عبر Nginx
+# الأسرار تُقرأ من ملف ops/.env (انسخ ops/.env.example)
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      OWNER_DB_PASSWORD: ${OWNER_DB_PASSWORD}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+      BACKUP_DB_PASSWORD: ${BACKUP_DB_PASSWORD}
+    volumes: [ "pgdata:/var/lib/postgresql/data", "./init-db.sh:/docker-entrypoint-initdb.d/10-init.sh:ro" ]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres"], interval: 5s, retries: 20 }
+  api:
+    build: { context: .., dockerfile: ops/api.Dockerfile }
+    environment:
+      DATABASE_URL: postgres://midad_app:${APP_DB_PASSWORD}@db:5432/midad
+      DATABASE_OWNER_URL: postgres://midad_owner:${OWNER_DB_PASSWORD}@db:5432/midad
+      NODE_ENV: production
+      DEMO_PASSWORD: ${DEMO_PASSWORD}
+    depends_on: { db: { condition: service_healthy } }
+    volumes: [ "attachments:/data/attachments" ]
+  web:
+    build: { context: .., dockerfile: ops/web.Dockerfile }
+    ports: [ "80:80" ]
+    depends_on: [ api ]
+volumes: { pgdata: {}, attachments: {} }

@@ -1,0 +1,37 @@
+@import "tailwindcss";
+@import "@fontsource/readex-pro/400.css";
+@import "@fontsource/readex-pro/600.css";
+@import "@fontsource/readex-pro/700.css";
+@import "@fontsource/ibm-plex-sans-arabic/400.css";
+@import "@fontsource/ibm-plex-sans-arabic/500.css";
+@import "@fontsource/ibm-plex-sans-arabic/600.css";
+@import "@fontsource/ibm-plex-sans-arabic/700.css";
+
+/* رموز الهوية من دليل مَدَد 1.0 (الصفحات 7–9 و11) */
+@theme {
+  --color-ink-50: #EEEFF7; --color-ink-100: #DCDEEE; --color-ink-200: #B9BCDD; --color-ink-300: #8F93C4; --color-ink-400: #6468A6;
+  --color-ink-500: #3F4386; --color-ink-600: #2C3070; --color-ink-700: #22265C; --color-ink-800: #1B1E4B; --color-ink-900: #12142E;
+  --color-mint-50: #E8FAF2; --color-mint-100: #C9F2DF; --color-mint-200: #9BE6C3; --color-mint-300: #68D9A6; --color-mint-400: #3CCB8F;
+  --color-mint-500: #24AE74; --color-mint-600: #1B8C5D; --color-mint-700: #176E4B; --color-mint-800: #13573C; --color-mint-900: #0E3F2C;
+  --color-amber-50: #FEF5E7; --color-amber-100: #FCE6C2; --color-amber-200: #F9D49A; --color-amber-300: #F6C377; --color-amber-400: #F0A23A;
+  --color-amber-500: #D98A1F; --color-amber-600: #B86E0E; --color-amber-700: #8F5409; --color-amber-800: #6B3F07; --color-amber-900: #4A2C05;
+  --color-red-50: #FDECEA; --color-red-100: #F9D2CE; --color-red-200: #F2A9A2; --color-red-300: #E87D73; --color-red-400: #DE5E53;
+  --color-red-500: #D64545; --color-red-600: #B83636; --color-red-700: #962A2A; --color-red-800: #732020; --color-red-900: #511616;
+  --color-sand: #F3EEE4; --color-canvas: #F7F5F0; --color-line: #E6E0D3; --color-slate: #5E6382; --color-muted: #686E8D;
+  --font-display: "Readex Pro", "IBM Plex Sans Arabic", system-ui, sans-serif;
+  --font-sans: "IBM Plex Sans Arabic", system-ui, sans-serif;
+  --radius-control: 12px; --radius-card: 16px;
+}
+
+html { background: var(--color-canvas); color: var(--color-ink-800); }
+body { font-family: var(--font-sans); line-height: 1.75; letter-spacing: 0; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+h1, h2, h3, h4, .font-display { font-family: var(--font-display); letter-spacing: 0; }
+:focus-visible { outline: 2px solid var(--color-mint-500); outline-offset: 2px; }
+
+@utility md-card { @apply bg-white border border-line rounded-[16px]; }
+@utility md-btn { @apply inline-flex items-center justify-center gap-2 min-h-11 px-4 rounded-[12px] font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed; }
+@utility md-btn-primary { @apply md-btn bg-ink-800 text-white hover:bg-ink-700; }
+@utility md-btn-confirm { @apply md-btn bg-mint-400 text-ink-800 hover:bg-mint-300; }
+@utility md-btn-secondary { @apply md-btn bg-white text-ink-800 border border-line hover:bg-sand; }
+@utility md-input { @apply w-full min-h-11 px-3 rounded-[12px] border border-line bg-white text-ink-800 placeholder:text-muted focus:border-ink-400 focus:outline-none; }
+@utility md-label { @apply block text-sm font-medium text-ink-800 mb-1.5; }

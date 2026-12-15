@@ -1,0 +1,140 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { createHash, randomBytes } from 'node:crypto';
+import { hash, verify } from '@node-rs/argon2';
+import { z } from 'zod';
+import { db, sql, withTenant } from '../db.js';
+import { config } from '../config.js';
+import { audit } from './audit.js';
+import { AppError, Forbidden, Unauthorized } from './errors.js';
+import type { SessionUser } from '@madad/shared';
+
+export const COOKIE = 'madad_sid';
+const MAX_FAILED = 5, LOCK_MINUTES = 15;
+const sha = (s: string) => createHash('sha256').update(s).digest('hex');
+export const hashPassword = (p: string) => hash(p, { algorithm: 2, memoryCost: 19456, timeCost: 2, parallelism: 1 });
+
+export interface AuthState {
+  sessionId: string; userId: string; institutionId: string | null; platformAdmin: boolean;
+  permissions: Set<string>; branchScope: string[] | null; user: SessionUser;
+}
+declare module 'fastify' { interface FastifyRequest { auth?: AuthState } }
+
+async function loadSessionUser(userId: string, institutionId: string | null) {
+  const u = await db.selectFrom('users').select(['id', 'email', 'full_name_ar', 'is_platform_admin', 'is_demo', 'is_active'])
+    .where('id', '=', userId).executeTakeFirst();
+  if (!u || !u.is_active) return null;
+  const { rows: memberships } = await sql<any>`SELECT * FROM auth_user_memberships(${userId})`.execute(db);
+  let perms: string[] = [], scope: string[] | null = null;
+  if (institutionId) {
+    const { rows } = await sql<any>`SELECT permission_code FROM auth_user_permissions(${userId}, ${institutionId})`.execute(db);
+    perms = rows.map((r) => r.permission_code);
+    const s = await sql<any>`SELECT auth_user_branch_scope(${userId}, ${institutionId}) AS s`.execute(db);
+    scope = s.rows[0]?.s ?? null;
+  }
+  const inst = memberships.find((m: any) => m.institution_id === institutionId);
+  const user: SessionUser = {
+    id: u.id, email: u.email, fullName: u.full_name_ar, isPlatformAdmin: u.is_platform_admin, isDemo: u.is_demo,
+    institution: inst ? { id: inst.institution_id, name: inst.institution_name, isDemo: inst.institution_is_demo } : null,
+    memberships: memberships.map((m: any) => ({ institutionId: m.institution_id, institutionName: m.institution_name,
+      roleCode: m.role_code, roleName: m.role_name, branchId: m.branch_id, branchName: m.branch_name })),
+    permissions: perms,
+  };
+  return { user, perms: new Set(perms), scope, platformAdmin: u.is_platform_admin as boolean };
+}
+
+function setCookie(reply: FastifyReply, token: string) {
+  reply.setCookie(COOKIE, token, { httpOnly: true, secure: config.isProd, sameSite: 'strict', path: '/', maxAge: config.sessionHours * 3600 });
+}
+
+// يُشغَّل قبل كل مسار محمي
+export async function authenticate(req: FastifyRequest) {
+  const token = req.cookies[COOKIE];
+  if (!token) throw Unauthorized();
+  const s = await db.selectFrom('sessions').selectAll().where('token_hash', '=', sha(token)).executeTakeFirst();
+  const now = Date.now();
+  if (!s || s.revoked_at || new Date(s.expires_at).getTime() < now
+      || now - new Date(s.last_seen_at).getTime() > config.sessionIdleMinutes * 60_000) {
+    if (s && !s.revoked_at) await db.updateTable('sessions').set({ revoked_at: new Date() }).where('id', '=', s.id).execute();
+    throw Unauthorized('انتهت الجلسة، يرجى تسجيل الدخول مجدداً');
+  }
+  const loaded = await loadSessionUser(s.user_id, s.institution_id);
+  if (!loaded) throw Unauthorized('الحساب غير مفعّل');
+  if (s.institution_id && !loaded.user.memberships.some((m) => m.institutionId === s.institution_id)) throw Unauthorized();
+  await db.updateTable('sessions').set({ last_seen_at: new Date() }).where('id', '=', s.id).execute();
+  req.auth = { sessionId: s.id, userId: s.user_id, institutionId: s.institution_id, platformAdmin: loaded.platformAdmin,
+    permissions: loaded.perms, branchScope: loaded.scope, user: loaded.user };
+}
+
+export function requirePermission(req: FastifyRequest, perm: string) {
+  if (!req.auth) throw Unauthorized();
+  if (!req.auth.permissions.has(perm)) throw Forbidden();
+}
+export function requireBranchAccess(req: FastifyRequest, branchId: string) {
+  const scope = req.auth?.branchScope;
+  if (scope && !scope.includes(branchId)) throw Forbidden('لا تملك صلاحية على هذا الفرع');
+}
+export const tenant = (req: FastifyRequest) => {
+  if (!req.auth?.institutionId) throw new AppError(400, 'no_institution', 'اختر المؤسسة أولاً');
+  return { userId: req.auth.userId, institutionId: req.auth.institutionId };
+};
+
+const LoginBody = z.object({ email: z.string().trim().email('بريد إلكتروني غير صالح').max(200), password: z.string().min(1).max(200) });
+
+export async function authRoutes(app: FastifyInstance) {
+  app.post('/api/auth/login', { config: { rateLimit: { max: Number(process.env.LOGIN_RATE_LIMIT ?? 10), timeWindow: '1 minute' } } }, async (req, reply) => {
+    const body = LoginBody.parse(req.body);
+    const generic = new AppError(401, 'invalid_credentials', 'البريد الإلكتروني أو كلمة المرور غير صحيحة');
+    const u = await db.selectFrom('users').selectAll().where('email', '=', body.email).executeTakeFirst();
+    const logAttempt = (ok: boolean) => db.insertInto('login_attempts').values({ email: body.email, ip: req.ip, success: ok }).execute();
+    if (!u || !u.is_active) { await hashPassword('timing-equalizer'); await logAttempt(false); throw generic; }
+    if (u.locked_until && new Date(u.locked_until) > new Date()) {
+      await logAttempt(false);
+      throw new AppError(423, 'locked', 'الحساب مقفل مؤقتاً بسبب محاولات متكررة؛ حاول بعد قليل');
+    }
+    if (!(await verify(u.password_hash, body.password))) {
+      const failed = u.failed_logins + 1;
+      await db.updateTable('users').set({ failed_logins: failed,
+        locked_until: failed >= MAX_FAILED ? new Date(Date.now() + LOCK_MINUTES * 60_000) : null }).where('id', '=', u.id).execute();
+      await logAttempt(false);
+      throw generic;
+    }
+    const { rows: ms } = await sql<any>`SELECT DISTINCT institution_id FROM auth_user_memberships(${u.id})`.execute(db);
+    if (!ms.length && !u.is_platform_admin) throw new AppError(403, 'no_membership', 'لا توجد مؤسسة مرتبطة بهذا الحساب');
+    const institutionId: string | null = ms[0]?.institution_id ?? null;
+    const token = randomBytes(32).toString('base64url');
+    const s = await db.insertInto('sessions').values({ user_id: u.id, token_hash: sha(token), institution_id: institutionId,
+      ip: req.ip, user_agent: req.headers['user-agent']?.slice(0, 300) ?? null,
+      expires_at: new Date(Date.now() + config.sessionHours * 3600_000) }).returning('id').executeTakeFirstOrThrow();
+    await db.updateTable('users').set({ failed_logins: 0, locked_until: null, last_login_at: new Date() }).where('id', '=', u.id).execute();
+    await logAttempt(true);
+    if (institutionId) await withTenant({ userId: u.id, institutionId }, (tx) =>
+      audit(tx, { institutionId, actorId: u.id, action: 'login', entityType: 'session', entityId: s.id, ip: req.ip, requestId: req.id }));
+    setCookie(reply, token);
+    const loaded = await loadSessionUser(u.id, institutionId);
+    return { user: loaded!.user };
+  });
+
+  app.post('/api/auth/logout', async (req, reply) => {
+    const token = req.cookies[COOKIE];
+    if (token) {
+      const s = await db.updateTable('sessions').set({ revoked_at: new Date() }).where('token_hash', '=', sha(token))
+        .where('revoked_at', 'is', null).returning(['id', 'user_id', 'institution_id']).executeTakeFirst();
+      if (s?.institution_id) await withTenant({ userId: s.user_id, institutionId: s.institution_id }, (tx) =>
+        audit(tx, { institutionId: s.institution_id, actorId: s.user_id, action: 'logout', entityType: 'session', entityId: s.id, ip: req.ip }));
+    }
+    reply.clearCookie(COOKIE, { path: '/' });
+    return { ok: true };
+  });
+
+  app.get('/api/auth/me', { preHandler: authenticate }, async (req) => ({ user: req.auth!.user }));
+
+  app.post('/api/auth/switch-institution', { preHandler: authenticate }, async (req) => {
+    const { institutionId } = z.object({ institutionId: z.string().uuid() }).parse(req.body);
+    if (!req.auth!.user.memberships.some((m) => m.institutionId === institutionId)) throw Forbidden('لست عضواً في هذه المؤسسة');
+    await db.updateTable('sessions').set({ institution_id: institutionId }).where('id', '=', req.auth!.sessionId).execute();
+    const loaded = await loadSessionUser(req.auth!.userId, institutionId);
+    await withTenant({ userId: req.auth!.userId, institutionId }, (tx) =>
+      audit(tx, { institutionId, actorId: req.auth!.userId, action: 'switch_institution', entityType: 'session', entityId: req.auth!.sessionId, ip: req.ip }));
+    return { user: loaded!.user };
+  });
+}
