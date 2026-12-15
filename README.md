@@ -26,6 +26,17 @@ docker compose -f ops/docker-compose.yml exec api npx tsx src/scripts/seed.ts
 ```
 > ملفات Docker مكتوبة لكنها **لم تُختبر بعد** في بيئة التطوير الحالية (لا يتوفر فيها Docker daemon).
 
+## النشر على Vercel (مع قاعدة Neon PostgreSQL)
+1. في Vercel: **Add New → Project** واستورد هذا المستودع (الإعدادات تُقرأ من `vercel.json`).
+2. من تبويب **Storage** أنشئ قاعدة **Neon (Postgres)** واربطها بالمشروع؛ تُضاف `DATABASE_URL` و`DATABASE_URL_UNPOOLED` تلقائياً.
+3. أضف متغيرات البيئة:
+   - `APP_DB_PASSWORD` — كلمة مرور قوية (16 حرفاً فأكثر) لحساب التطبيق `midad_app` الخاضع لـ RLS.
+   - `SEED_DEMO` = `true` لإدراج البيانات التجريبية (احذفه في الإنتاج الحقيقي).
+   - `DEMO_PASSWORD` — كلمة مرور الحسابات التجريبية.
+4. **Deploy**. أثناء البناء يُنشأ دور التطبيق وتُطبَّق الترحيلات والبذر تلقائياً (`npm run vercel-build`).
+
+الخادم نفسه يعمل كدالة Vercel عبر `api/index.ts`. النسخ الاحتياطي في Neon يتم من لوحة Neon (نقاط استعادة زمنية).
+
 ## الحسابات التجريبية (للاختبار فقط)
 كلمة المرور = قيمة `DEMO_PASSWORD` في إعدادات الخادم.
 

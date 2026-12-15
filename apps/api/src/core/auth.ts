@@ -23,12 +23,12 @@ async function loadSessionUser(userId: string, institutionId: string | null) {
   const u = await db.selectFrom('users').select(['id', 'email', 'full_name_ar', 'is_platform_admin', 'is_demo', 'is_active'])
     .where('id', '=', userId).executeTakeFirst();
   if (!u || !u.is_active) return null;
-  const { rows: memberships } = await sql<any>`SELECT * FROM auth_user_memberships(${userId})`.execute(db);
+  const { rows: memberships } = await sql<any>`SELECT * FROM midad.auth_user_memberships(${userId})`.execute(db);
   let perms: string[] = [], scope: string[] | null = null;
   if (institutionId) {
-    const { rows } = await sql<any>`SELECT permission_code FROM auth_user_permissions(${userId}, ${institutionId})`.execute(db);
+    const { rows } = await sql<any>`SELECT permission_code FROM midad.auth_user_permissions(${userId}, ${institutionId})`.execute(db);
     perms = rows.map((r) => r.permission_code);
-    const s = await sql<any>`SELECT auth_user_branch_scope(${userId}, ${institutionId}) AS s`.execute(db);
+    const s = await sql<any>`SELECT midad.auth_user_branch_scope(${userId}, ${institutionId}) AS s`.execute(db);
     scope = s.rows[0]?.s ?? null;
   }
   const inst = memberships.find((m: any) => m.institution_id === institutionId);
@@ -98,7 +98,7 @@ export async function authRoutes(app: FastifyInstance) {
       await logAttempt(false);
       throw generic;
     }
-    const { rows: ms } = await sql<any>`SELECT DISTINCT institution_id FROM auth_user_memberships(${u.id})`.execute(db);
+    const { rows: ms } = await sql<any>`SELECT DISTINCT institution_id FROM midad.auth_user_memberships(${u.id})`.execute(db);
     if (!ms.length && !u.is_platform_admin) throw new AppError(403, 'no_membership', 'لا توجد مؤسسة مرتبطة بهذا الحساب');
     const institutionId: string | null = ms[0]?.institution_id ?? null;
     const token = randomBytes(32).toString('base64url');

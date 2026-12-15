@@ -1,13 +1,17 @@
 {
   "name": "madad",
   "private": true,
-  "workspaces": ["apps/*", "packages/*"],
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
     "db:migrate": "npm -w @madad/api run db:migrate",
     "db:seed": "npm -w @madad/api run db:seed",
     "dev:api": "npm -w @madad/api run dev",
     "dev:web": "npm -w @madad/web run dev",
     "build": "npm -w @madad/shared run build && npm -w @madad/api run build && npm -w @madad/web run build",
-    "test": "npm -w @madad/api test"
+    "test": "npm -w @madad/api test",
+    "vercel-build": "npm -w @madad/api run hosted:setup && npm -w @madad/web run build"
   }
 }

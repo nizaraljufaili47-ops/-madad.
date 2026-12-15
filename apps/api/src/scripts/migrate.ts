@@ -1,11 +1,12 @@
 import 'dotenv/config';
 import pg from 'pg';
+import { resolveDbUrls } from '../config.js';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), '../../../../db/migrations');
-const url = process.env.DATABASE_OWNER_URL;
+const url = resolveDbUrls().owner;
 if (!url) throw new Error('DATABASE_OWNER_URL غير مضبوط');
 const c = new pg.Client({ connectionString: url });
 await c.connect();

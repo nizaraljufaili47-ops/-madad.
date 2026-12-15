@@ -1,10 +1,11 @@
 // بيانات أولية: الصلاحيات والأدوار القياسية + بيانات تجريبية موسومة is_demo
 import 'dotenv/config';
 import pg from 'pg';
+import { resolveDbUrls } from '../config.js';
 import { PERMISSIONS, ROLES } from '@madad/shared';
 import { hashPassword } from '../core/auth.js';
 
-const c = new pg.Client({ connectionString: process.env.DATABASE_OWNER_URL });
+const c = new pg.Client({ connectionString: resolveDbUrls().owner });
 await c.connect();
 const q = (s: string, p: any[] = []) => c.query(s, p);
 await q("SET search_path = midad, public");
