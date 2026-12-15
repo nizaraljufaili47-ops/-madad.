@@ -6,6 +6,7 @@ import { ZodError } from 'zod';
 import { authRoutes } from './core/auth.js';
 import { AppError, mapDbError } from './core/errors.js';
 import { orgRoutes } from './modules/org/routes.js';
+import { db, sql } from './db.js';
 
 export async function buildApp() {
   const app = Fastify({ logger: process.env.NODE_ENV === 'test' ? false : { level: 'info' }, trustProxy: true, bodyLimit: 5 * 1024 * 1024 });
@@ -32,7 +33,13 @@ export async function buildApp() {
     return reply.status(500).send({ error: { code: 'internal', message: 'حدث خطأ غير متوقع، ولم تُحفظ العملية' } });
   });
 
-  app.get('/api/health', async () => ({ ok: true }));
+  // فحص الصحة: يتأكد أن حساب التطبيق يتصل بقاعدة البيانات فعلاً
+  app.get('/api/health', async (_req, reply) => {
+    try {
+      const r = await sql<{ n: number }>`SELECT count(*)::int AS n FROM midad.permissions`.execute(db);
+      return { ok: true, db: true, permissions: r.rows[0].n };
+    } catch { return reply.status(503).send({ ok: false, db: false }); }
+  });
   await app.register(authRoutes);
   await app.register(orgRoutes);
   return app;
