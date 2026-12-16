@@ -35,3 +35,16 @@ h1, h2, h3, h4, .font-display { font-family: var(--font-display); letter-spacing
 @utility md-btn-secondary { @apply md-btn bg-white text-ink-800 border border-line hover:bg-sand; }
 @utility md-input { @apply w-full min-h-11 px-3 rounded-[12px] border border-line bg-white text-ink-800 placeholder:text-muted focus:border-ink-400 focus:outline-none; }
 @utility md-label { @apply block text-sm font-medium text-ink-800 mb-1.5; }
+
+/* الطباعة: إخفاء التنقل وعناصر التحكم وطباعة محتوى المستند فقط */
+@media print {
+  @page { size: A4; margin: 14mm; }
+  html, body { background: #fff !important; }
+  aside, header, .no-print, nav[aria-label="القائمة الرئيسية"] { display: none !important; }
+  main { padding: 0 !important; }
+  .md-card { border-color: #ccc !important; break-inside: avoid; }
+  .print-only { display: block !important; }
+  table { font-size: 11px; }
+  a { color: inherit; text-decoration: none; }
+}
+.print-only { display: none; }

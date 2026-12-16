@@ -40,6 +40,6 @@ export function Expiry() {
           <td className="px-3 py-2.5 text-xs text-slate">{b.branch_name}<div>{b.location_name}</div></td>
           <td className="px-3 py-2.5">{statusBadge(b.status) ?? (b.days_left < 0 ? <Badge tone="red">ممنوع الصرف</Badge> : <Badge tone="mint">صالحة</Badge>)}</td></tr>)}
       </Table><Pagination page={page} pageSize={30} total={q.data.total} onPage={setPage} />
-      {bucket === 'expired' && q.data.total > 0 && <p className="text-sm text-slate mt-3">الدفعات المنتهية تحتاج تقرير تخلص (المرحلة الثانية). إلى ذلك الحين تبقى محجوبة عن الصرف تلقائياً.</p>}</>}
+      {bucket === 'expired' && q.data.total > 0 && <p className="text-sm text-slate mt-3">الدفعات المنتهية محجوبة عن الصرف تلقائياً. <Link to="/disposal/new" className="text-ink-500 hover:underline">أنشئ تقرير تخلص لها</Link>.</p>}</>}
   </div>;
 }

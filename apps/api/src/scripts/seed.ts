@@ -5,6 +5,7 @@ import { resolveDbUrls } from '../config.js';
 import { PERMISSIONS, ROLES } from '@madad/shared';
 import { hashPassword } from '../core/auth.js';
 import { seedPhase1 } from './seed-phase1.js';
+import { seedPhase4 } from './seed-phase4.js';
 
 const c = new pg.Client({ connectionString: resolveDbUrls().owner });
 await c.connect();
@@ -73,8 +74,10 @@ if (demo) {
 
   // قالب موافقات افتراضي لتقارير التخلص (قابل للتعديل لكل مؤسسة)
   for (const i of [gov, prv]) {
-    const { rows } = await q(`INSERT INTO workflow_templates(institution_id,doc_type,name_ar) VALUES($1,'disposal_report','الدورة الافتراضية')
-      ON CONFLICT (institution_id,doc_type,name_ar,version) DO UPDATE SET is_active=true RETURNING id`, [i]);
+    // لا يُمس القالب إذا خصّصته المؤسسة (أي إصدار موجود)
+    const exists = (await q(`SELECT 1 FROM workflow_templates WHERE institution_id=$1 AND doc_type='disposal_report' LIMIT 1`, [i])).rowCount;
+    if (exists) continue;
+    const { rows } = await q(`INSERT INTO workflow_templates(institution_id,doc_type,name_ar) VALUES($1,'disposal_report','الدورة الافتراضية') RETURNING id`, [i]);
     const t = rows[0].id;
     const steps: [number, string, string, string, string, string, boolean, boolean, string[]][] = [
       [1, 'review', 'المراجعة', 'pharmacy_manager', 'submitted', 'under_review', true, false, []],
@@ -89,7 +92,7 @@ if (demo) {
                VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT (template_id,step_order) DO NOTHING`, [i, t, ...s]);
   }
 }
-if (demo) await seedPhase1(c);
+if (demo) { await seedPhase1(c); await seedPhase4(c); }
 await q('COMMIT');
 console.log('تم إدراج البيانات الأولية' + (demo ? ' والتجريبية' : ''));
 await c.end();

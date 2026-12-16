@@ -37,10 +37,13 @@ export async function catalogRoutes(app: FastifyInstance) {
   app.get('/api/suppliers', auth, async (req) => {
     requirePermission(req, 'inventory.view');
     return withTenant(tenant(req), async (tx) => ({ items: await tx.selectFrom('suppliers')
-      .select(['id', 'name_ar', 'contact_person', 'phone', 'email', 'default_lead_time_days', 'is_active']).orderBy('name_ar').execute() }));
+      .select(['id', 'name_ar', 'contact_person', 'phone', 'email', 'address', 'cr_number', 'management_notes', 'default_lead_time_days', 'is_active',
+        sql<number>`(SELECT count(*)::int FROM midad.purchase_orders p WHERE p.supplier_id = suppliers.id)`.as('orders'),
+        sql<number>`(SELECT count(*)::int FROM midad.purchase_orders p WHERE p.supplier_id = suppliers.id AND p.status IN ('sent','partially_received'))`.as('open_orders')])
+      .orderBy('is_active', 'desc').orderBy('name_ar').execute() }));
   });
   app.post('/api/suppliers', auth, async (req) => {
-    requirePermission(req, 'inventory.manage_catalog');
+    if (!req.auth!.permissions.has('suppliers.manage') && !req.auth!.permissions.has('inventory.manage_catalog')) requirePermission(req, 'suppliers.manage');
     const b = z.object({ nameAr: z.string().trim().min(2, 'اسم المورد مطلوب').max(200), contactPerson: optText(120), phone: optText(40),
       email: z.string().trim().email('بريد غير صالح').optional().nullable().or(z.literal('').transform(() => null)),
       leadTimeDays: z.coerce.number().int().min(0).max(365).optional().nullable() }).parse(req.body);

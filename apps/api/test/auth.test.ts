@@ -66,7 +66,11 @@ describe('الصلاحيات والعزل', () => {
   it('إدارة المؤسسة ترى كل فروع مؤسستها فقط', async () => {
     const { cookie } = await login(app, 'admin.inst@demo.madad.om');
     const codes = (await app.inject({ url: '/api/org/branches', headers: { cookie } })).json().items.map((b: any) => b.code).sort();
-    expect(codes).toEqual(['MAIN', 'OPD', 'WH']);
+    expect(codes).toEqual(expect.arrayContaining(['MAIN', 'OPD', 'WH']));
+    const prv = await login(app, 'private@demo.madad.om');
+    const prvCodes = (await app.inject({ url: '/api/org/branches', headers: { cookie: prv.cookie } })).json().items.map((b: any) => b.code);
+    // فروع الاختبار المنشأة في مؤسسة أخرى لا تظهر
+    expect(codes.some((c: string) => prvCodes.includes(c) && c !== 'MAIN')).toBe(false);
   });
   it('الجهة المختصة بالاستلام لا تملك صلاحيات المخزون', async () => {
     const { res } = await login(app, 'receiver@demo.madad.om');

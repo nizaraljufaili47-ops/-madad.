@@ -2,12 +2,10 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { NAV } from '@madad/shared';
 import './styles.css';
 import { AuthProvider, useAuth } from './app/auth';
 import { AppLayout } from './layout/AppLayout';
 import { Login } from './pages/Login';
-import { PhasePage } from './pages/PhasePage';
 import { Loading } from './components/States';
 import { ToastProvider } from './components/ui';
 import { Dashboard } from './pages/Dashboard';
@@ -18,6 +16,17 @@ import { Expiry } from './pages/Expiry';
 import { BarcodePage } from './pages/Barcode';
 import { Storage } from './pages/Storage';
 import { Reports } from './pages/Reports';
+import { DisposalDetail, DisposalEditor, DisposalList } from './pages/Disposal';
+import { Approvals, TasksPage } from './pages/Tasks';
+import { TransferDetail, TransferList } from './pages/Transfers';
+import { PoDetail, Procurement } from './pages/Procurement';
+import { RecallDetail, RecallList } from './pages/Recalls';
+import { ShiftDetail, ShiftList } from './pages/Shifts';
+import { ForecastDetail, ForecastPage } from './pages/Forecast';
+import { WastePage } from './pages/Waste';
+import { AssistantPage } from './pages/Assistant';
+import { ChangePassword, OrgPage, SettingsPage, UsersPage } from './pages/Admin';
+import { Logo } from './components/Logo';
 
 const qc = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false, retry: 1 } } });
 
@@ -25,6 +34,8 @@ function Protected() {
   const { user, loading } = useAuth();
   if (loading) return <Loading />;
   if (!user) return <Navigate to="/login" replace />;
+  // كلمة مرور مؤقتة: يجب تغييرها قبل استخدام المنصة
+  if (user.mustChangePassword) return <div className="min-h-dvh grid place-items-center p-4"><div className="w-full max-w-md"><Logo className="h-10 mb-6" /><ChangePassword forced /></div></div>;
   return <AppLayout />;
 }
 
@@ -45,8 +56,28 @@ createRoot(document.getElementById('root')!).render(
               <Route path="/barcode" element={<BarcodePage />} />
               <Route path="/storage" element={<Storage />} />
               <Route path="/reports" element={<Reports />} />
-              {NAV.filter((n) => !['dashboard', 'inventory', 'movements', 'expiry', 'barcode', 'storage', 'reports'].includes(n.key))
-                .map((n) => <Route key={n.key} path={`${n.path}/*`} element={<PhasePage />} />)}
+              <Route path="/disposal" element={<DisposalList />} />
+              <Route path="/disposal/new" element={<DisposalEditor />} />
+              <Route path="/disposal/:id/edit" element={<DisposalEditor />} />
+              <Route path="/disposal/:id" element={<DisposalDetail />} />
+              <Route path="/approvals" element={<Approvals />} />
+              <Route path="/tasks" element={<TasksPage />} />
+              <Route path="/transfers" element={<TransferList />} />
+              <Route path="/transfers/:id" element={<TransferDetail />} />
+              <Route path="/procurement" element={<Procurement />} />
+              <Route path="/procurement/:id" element={<PoDetail />} />
+              <Route path="/recalls" element={<RecallList />} />
+              <Route path="/recalls/:id" element={<RecallDetail />} />
+              <Route path="/shifts" element={<ShiftList />} />
+              <Route path="/shifts/:id" element={<ShiftDetail />} />
+              <Route path="/forecast" element={<ForecastPage />} />
+              <Route path="/forecast/:id" element={<ForecastDetail />} />
+              <Route path="/waste" element={<WastePage />} />
+              <Route path="/assistant" element={<AssistantPage />} />
+              <Route path="/org" element={<OrgPage />} />
+              <Route path="/users" element={<UsersPage />} />
+              <Route path="/settings" element={<SettingsPage />} />
+              <Route path="/account" element={<div><h2 className="font-display text-2xl font-semibold mb-5">حسابي</h2><ChangePassword /></div>} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
           </Routes>

@@ -12,7 +12,7 @@ const MOVE: Record<string, string> = { opening_balance: 'رصيد افتتاحي
   transfer_in: 'تحويل وارد', transfer_loss: 'فرق تحويل', disposal: 'تخلص', recall_return: 'إرجاع مسحوب', count_adjustment: 'تسوية جرد', damage: 'تالف', correction: 'تصحيح' };
 const BUCKET: Record<string, string> = { expired: 'منتهٍ', within_30: 'خلال 30 يوماً', within_60: 'خلال 60 يوماً', within_90: 'خلال 90 يوماً', safe: 'آمن' };
 
-async function send(reply: FastifyReply, format: string, name: string, title: string, cols: Col[], rows: any[]) {
+export async function send(reply: FastifyReply, format: string, name: string, title: string, cols: Col[], rows: any[]) {
   const stamp = new Date().toISOString().slice(0, 10);
   if (format === 'csv') {
     const esc = (v: unknown) => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };

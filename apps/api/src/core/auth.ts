@@ -11,6 +11,8 @@ import type { SessionUser } from '@madad/shared';
 export const COOKIE = 'madad_sid';
 const MAX_FAILED = 5, LOCK_MINUTES = 15;
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
+export const PasswordSchema = z.string().min(10, 'كلمة المرور 10 أحرف على الأقل').max(128)
+  .refine((p) => /[A-Za-z\u0600-\u06FF]/.test(p) && /\d/.test(p), 'يجب أن تحتوي كلمة المرور على حروف وأرقام');
 export const hashPassword = (p: string) => hash(p, { algorithm: 2, memoryCost: 19456, timeCost: 2, parallelism: 1 });
 
 export interface AuthState {
@@ -20,7 +22,7 @@ export interface AuthState {
 declare module 'fastify' { interface FastifyRequest { auth?: AuthState } }
 
 async function loadSessionUser(userId: string, institutionId: string | null) {
-  const u = await db.selectFrom('users').select(['id', 'email', 'full_name_ar', 'is_platform_admin', 'is_demo', 'is_active'])
+  const u = await db.selectFrom('users').select(['id', 'email', 'full_name_ar', 'is_platform_admin', 'is_demo', 'is_active', 'must_change_password'])
     .where('id', '=', userId).executeTakeFirst();
   if (!u || !u.is_active) return null;
   const { rows: memberships } = await sql<any>`SELECT * FROM midad.auth_user_memberships(${userId})`.execute(db);
@@ -33,7 +35,7 @@ async function loadSessionUser(userId: string, institutionId: string | null) {
   }
   const inst = memberships.find((m: any) => m.institution_id === institutionId);
   const user: SessionUser = {
-    id: u.id, email: u.email, fullName: u.full_name_ar, isPlatformAdmin: u.is_platform_admin, isDemo: u.is_demo,
+    id: u.id, email: u.email, fullName: u.full_name_ar, isPlatformAdmin: u.is_platform_admin, isDemo: u.is_demo, mustChangePassword: u.must_change_password,
     institution: inst ? { id: inst.institution_id, name: inst.institution_name, isDemo: inst.institution_is_demo } : null,
     memberships: memberships.map((m: any) => ({ institutionId: m.institution_id, institutionName: m.institution_name,
       roleCode: m.role_code, roleName: m.role_name, branchId: m.branch_id, branchName: m.branch_name })),
@@ -127,6 +129,18 @@ export async function authRoutes(app: FastifyInstance) {
   });
 
   app.get('/api/auth/me', { preHandler: authenticate }, async (req) => ({ user: req.auth!.user }));
+
+  // تغيير كلمة المرور: يتطلب الحالية، ويلغي الجلسات الأخرى
+  app.post('/api/auth/password', { preHandler: authenticate, config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req) => {
+    const b = z.object({ current: z.string().min(1, 'أدخل كلمة المرور الحالية'), next: PasswordSchema }).parse(req.body);
+    const u = await db.selectFrom('users').select(['password_hash', 'is_demo']).where('id', '=', req.auth!.userId).executeTakeFirstOrThrow();
+    if (!(await verify(u.password_hash, b.current))) throw new AppError(400, 'bad_password', 'كلمة المرور الحالية غير صحيحة');
+    if (b.current === b.next) throw new AppError(400, 'same_password', 'اختر كلمة مرور مختلفة عن الحالية');
+    await db.updateTable('users').set({ password_hash: await hashPassword(b.next), must_change_password: false }).where('id', '=', req.auth!.userId).execute();
+    await db.updateTable('sessions').set({ revoked_at: new Date() }).where('user_id', '=', req.auth!.userId).where('id', '<>', req.auth!.sessionId).where('revoked_at', 'is', null).execute();
+    if (req.auth!.institutionId) await withTenant(tenant(req), (tx) => audit(tx, { institutionId: req.auth!.institutionId, actorId: req.auth!.userId, action: 'password_change', entityType: 'user', entityId: req.auth!.userId, ip: req.ip }));
+    return { ok: true };
+  });
 
   app.post('/api/auth/switch-institution', { preHandler: authenticate }, async (req) => {
     const { institutionId } = z.object({ institutionId: z.string().uuid() }).parse(req.body);

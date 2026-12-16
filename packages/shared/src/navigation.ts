@@ -24,7 +24,7 @@ export const NAV: NavItem[] = [
   { key: 'settings', label: 'الإعدادات', path: '/settings', icon: 'settings', permission: 'settings.manage', phase: 5 },
 ];
 // المرحلة المكتملة حالياً في هذا الإصدار (تُرفع عند اجتياز اختبارات كل مرحلة)
-export const RELEASED_PHASE = 1;
+export const RELEASED_PHASE = 5;
 
 export const canSee = (item: NavItem, perms: readonly string[]) =>
   (Array.isArray(item.permission) ? item.permission : [item.permission]).some((p) => perms.includes(p));

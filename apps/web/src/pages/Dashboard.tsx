@@ -4,6 +4,7 @@ import { PackagePlus, PackageMinus, ScanBarcode } from 'lucide-react';
 import { useAuth } from '../app/auth';
 import { BranchSelect, PageHeader, StatCard, Badge, useApi, expiryTone } from '../components/ui';
 import { ErrorState, Loading } from '../components/States';
+import { BarChart } from '../components/Charts';
 import { DispenseDialog, ReceiveDialog } from '../components/StockDialogs';
 import { qs } from '../lib/api';
 import { fmtDate, fmtDateTime, fmtOMR, fmtQty, MOVE_LABEL, BUCKET_LABEL } from '../lib/format';
@@ -17,6 +18,7 @@ export function Dashboard() {
   const d = q.data, k = d.kpis;
   const exp = Object.fromEntries(d.expiry.map((e: any) => [e.bucket, e]));
   const max = Math.max(1, ...d.dailyDispense.map((x: any) => Number(x.qty)));
+  const dsp = d.operations.disposal ?? {}; const openReports = Object.entries(dsp).filter(([s]) => !['completed', 'rejected', 'cancelled'].includes(s)).reduce((a, [, n]) => a + Number(n), 0);
   return <div className="space-y-6">
     <PageHeader title="نظرة عامة" subtitle={`آخر تحديث ${fmtDateTime(d.generatedAt)} · كل الأرقام محسوبة من سجل المخزون`}
       actions={<>
@@ -32,7 +34,20 @@ export function Dashboard() {
       <StatCard label="دفعات منتهية في المخزون" value={fmtQty(exp.expired?.batches ?? 0)} hint={`قيمتها ${fmtOMR(exp.expired?.value ?? 0)} · تحتاج تقرير تخلص`} tone={exp.expired ? 'red' : undefined} onClick={() => nav('/expiry?bucket=expired')} />
       <StatCard label="دفعات معزولة" value={fmtQty(k.quarantined_batches)} hint={fmtOMR(k.quarantined_value)} tone={k.quarantined_batches ? 'amber' : undefined} onClick={() => nav('/storage')} />
       <StatCard label="انحرافات حرارة مفتوحة" value={fmtQty(k.open_excursions)} hint="بانتظار التقييم" tone={k.open_excursions ? 'red' : undefined} onClick={() => nav('/storage')} />
-      <StatCard label="الهدر هذا العام" value={fmtOMR(k.waste_value_ytd)} hint={`${fmtQty(k.waste_qty_ytd)} وحدة تالفة أو متخلص منها`} />
+      <StatCard label="الهدر الفعلي هذا العام" value={fmtOMR(k.waste_value_ytd)} hint={`${fmtQty(k.waste_qty_ytd)} وحدة · المحتمل ${fmtOMR(d.operations.waste_potential_value)}`} onClick={() => nav('/waste')} />
+    </div>
+    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <StatCard label="تقارير التخلص المفتوحة" value={fmtQty(openReports)} hint={`بانتظار المراجعة ${fmtQty((dsp.submitted ?? 0) + (dsp.under_review ?? 0))} · بانتظار الاستلام ${fmtQty((dsp.referred ?? 0) + (dsp.awaiting_pickup ?? 0))}`} onClick={() => nav('/disposal')} />
+      <StatCard label="طلبات شراء مفتوحة" value={fmtQty(d.operations.open_pos)} onClick={() => nav('/procurement')} />
+      <StatCard label="تحويلات غير مكتملة" value={fmtQty(d.operations.open_transfers)} onClick={() => nav('/transfers')} />
+      <StatCard label="إشعارات سحب مفتوحة" value={fmtQty(d.operations.open_recalls)} tone={d.operations.open_recalls ? 'red' : undefined} onClick={() => nav('/recalls')} />
+    </div>
+    <div className="grid lg:grid-cols-2 gap-4">
+      <section className="md-card p-5"><h3 className="font-display font-semibold mb-1">الاستهلاك الشهري والتوقع</h3><p className="text-xs text-slate mb-4">آخر 12 شهراً ثم توقع الأشهر الثلاثة القادمة (الأخضر)</p>
+        <BarChart label="الاستهلاك الشهري" data={[...d.monthly.filter((m: any) => !d.forecast.some((f: any) => f.month === m.month)).map((m: any) => ({ x: m.month, y: Number(m.consumption) })), ...d.forecast.map((f: any) => ({ x: f.month, y: Number(f.yhat), tip: `${f.month} (متوقع): ${fmtQty(f.yhat)} (${fmtQty(f.lo)}–${fmtQty(f.hi)})` }))]} />
+        {d.forecast.length > 0 && <Link to="/forecast" className="text-sm text-ink-500 mt-2 inline-block">تفاصيل التنبؤ</Link>}</section>
+      <section className="md-card p-5"><h3 className="font-display font-semibold mb-1">الهدر الفعلي شهرياً</h3><p className="text-xs text-slate mb-4">قيمة التخلص والتلف والفقد وعجز الجرد (ر.ع)</p>
+        <BarChart label="الهدر الشهري" color="bg-red-400" data={d.monthly.map((m: any) => ({ x: m.month, y: Number(m.waste_value), tip: `${m.month}: ${fmtOMR(m.waste_value)}` }))} /></section>
     </div>
     <div className="grid lg:grid-cols-[1.4fr_1fr] gap-4">
       <section className="md-card p-5">

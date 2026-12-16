@@ -13,6 +13,17 @@ import { storageRoutes } from './modules/storage/routes.js';
 import { barcodeRoutes } from './modules/barcode/routes.js';
 import { dashboardRoutes } from './modules/dashboard/routes.js';
 import { reportRoutes } from './modules/reports/routes.js';
+import { disposalRoutes } from './modules/disposal/routes.js';
+import { attachmentRoutes } from './modules/attachments/routes.js';
+import { notificationRoutes } from './modules/notifications/routes.js';
+import { transferRoutes } from './modules/transfers/routes.js';
+import { procurementRoutes } from './modules/procurement/routes.js';
+import { recallRoutes } from './modules/recalls/routes.js';
+import { shiftRoutes } from './modules/shifts/routes.js';
+import { forecastRoutes } from './modules/forecast/routes.js';
+import { assistantRoutes } from './modules/assistant/routes.js';
+import { adminRoutes } from './modules/admin/routes.js';
+import { reportCenterRoutes } from './modules/reports/catalog.js';
 import { db, sql } from './db.js';
 
 export async function buildApp() {
@@ -57,6 +68,6 @@ export async function buildApp() {
   });
   await app.register(authRoutes);
   await app.register(orgRoutes);
-  for (const r of [catalogRoutes, inventoryRoutes, countRoutes, storageRoutes, barcodeRoutes, dashboardRoutes, reportRoutes]) await app.register(r);
+  for (const r of [catalogRoutes, inventoryRoutes, countRoutes, storageRoutes, barcodeRoutes, dashboardRoutes, reportRoutes, disposalRoutes, attachmentRoutes, notificationRoutes, transferRoutes, procurementRoutes, recallRoutes, shiftRoutes, forecastRoutes, assistantRoutes, adminRoutes, reportCenterRoutes]) await app.register(r);
   return app;
 }

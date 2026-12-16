@@ -26,6 +26,22 @@ export async function setBatchStatus(tx: Transaction<any>, req: FastifyRequest, 
   return true;
 }
 
+// إيجاد الدفعة أو إنشاؤها مع منع تكرار رقم التشغيلة بتاريخ انتهاء مختلف
+export async function ensureBatch(tx: Transaction<any>, req: FastifyRequest, b: { medicineId: string; batchNo: string; expDate: string; mfgDate?: string | null; supplierId?: string | null; unitCost?: number | null }) {
+  let batch = await tx.selectFrom('batches').select(['id', 'status']).where('medicine_id', '=', b.medicineId)
+    .where('batch_no', '=', b.batchNo).where('exp_date', '=', b.expDate).executeTakeFirst();
+  if (!batch) {
+    const other = await tx.selectFrom('batches').select(['exp_date']).where('medicine_id', '=', b.medicineId).where('batch_no', '=', b.batchNo).executeTakeFirst();
+    if (other) throw BadRequest(`التشغيلة ${b.batchNo} مسجلة بتاريخ انتهاء مختلف (${String(other.exp_date).slice(0, 10)}). تحقق من البيانات`);
+    batch = await tx.insertInto('batches').values({ institution_id: req.auth!.institutionId, medicine_id: b.medicineId, batch_no: b.batchNo,
+      exp_date: b.expDate, mfg_date: b.mfgDate ?? null, supplier_id: b.supplierId ?? null, unit_cost: b.unitCost ?? null })
+      .returning(['id', 'status']).executeTakeFirstOrThrow();
+  }
+  if (!['active', 'depleted'].includes(batch.status)) throw BadRequest(`التشغيلة ${b.batchNo} بحالة لا تسمح بالاستلام (${batch.status})`);
+  return batch;
+}
+export const COLD_KINDS = ['fridge', 'freezer'];
+
 const ReceiveBody = z.object({
   medicineId: uuid, branchId: uuid, locationId: uuid,
   batchNo: z.string().trim().min(1, 'رقم التشغيلة مطلوب').max(60),
@@ -64,15 +80,7 @@ export async function inventoryRoutes(app: FastifyInstance) {
       if (loc.kind === 'quarantine_area') throw BadRequest('لا يمكن الاستلام في منطقة العزل');
       if (COLD.includes(med.storage_requirement) && !COLD.includes(loc.kind))
         throw BadRequest(`«${med.name_ar}» يتطلب تخزيناً مبرداً؛ اختر ثلاجة أو مجمداً`);
-      let batch = await tx.selectFrom('batches').select(['id', 'status']).where('medicine_id', '=', b.medicineId)
-        .where('batch_no', '=', b.batchNo).where('exp_date', '=', b.expDate).executeTakeFirst();
-      if (!batch) {
-        const other = await tx.selectFrom('batches').select(['exp_date']).where('medicine_id', '=', b.medicineId).where('batch_no', '=', b.batchNo).executeTakeFirst();
-        if (other) throw BadRequest(`التشغيلة ${b.batchNo} مسجلة بتاريخ انتهاء مختلف (${String(other.exp_date).slice(0, 10)}). تحقق من البيانات`);
-        batch = await tx.insertInto('batches').values({ institution_id: req.auth!.institutionId, medicine_id: b.medicineId, batch_no: b.batchNo,
-          exp_date: b.expDate, mfg_date: b.mfgDate ?? null, supplier_id: b.supplierId ?? null, unit_cost: b.unitCost ?? null })
-          .returning(['id', 'status']).executeTakeFirstOrThrow();
-      }
+      const batch = await ensureBatch(tx, req, { medicineId: b.medicineId, batchNo: b.batchNo, expDate: b.expDate, mfgDate: b.mfgDate, supplierId: b.supplierId, unitCost: b.unitCost });
       const ref = randomUUID();
       const mv = await post(tx, { batchId: batch.id, locationId: b.locationId, type: 'receipt', delta: b.qty, reason: b.note ?? 'استلام',
         refType: 'manual_receipt', refId: ref, refLineId: ref });
