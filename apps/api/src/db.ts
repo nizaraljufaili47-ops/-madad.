@@ -5,6 +5,7 @@ import { config } from './config.js';
 // numeric يبقى نصاً لتفادي أخطاء الفاصلة العائمة؛ يُحوَّل عند العرض فقط
 pg.types.setTypeParser(1700, (v) => v);
 pg.types.setTypeParser(20, (v) => Number(v)); // bigint ids
+pg.types.setTypeParser(1082, (v) => v); // date يبقى YYYY-MM-DD دون تحويل منطقة زمنية
 
 export const pool = new pg.Pool({ connectionString: config.databaseUrl, max: process.env.VERCEL ? 3 : 20 });
 // المخطط محدد صراحة في كل استعلام (لا نعتمد على إعدادات الجلسة لأن مجمّعات الاتصال في الاستضافة لا تحفظها)

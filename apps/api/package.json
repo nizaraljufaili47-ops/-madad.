@@ -16,13 +16,14 @@
     "@fastify/cors": "^11.4.3",
     "@fastify/helmet": "^13.2.1",
     "@fastify/rate-limit": "^11.3.0",
+    "@madad/shared": "*",
     "@node-rs/argon2": "^2.2.2",
     "dotenv": "^18.0.10",
+    "exceljs": "^4.4.0",
     "fastify": "^5.12.10",
     "kysely": "^0.29.9",
     "pg": "^8.23.1",
-    "zod": "^4.6.7",
-    "@madad/shared": "*"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

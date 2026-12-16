@@ -12,7 +12,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const me = useQuery({ queryKey: ['me'], retry: false, staleTime: 60_000,
     queryFn: async () => { try { return (await api<{ user: SessionUser }>('/api/auth/me')).user; }
       catch (e) { if (e instanceof ApiError && e.status === 401) return null; throw e; } } });
-  const set = (u: SessionUser | null) => { qc.clear(); qc.setQueryData(['me'], u); };
+  // تحديث المستخدم دون مسح استعلام «me» نفسه (مسحه يفصل المراقب فلا تنتقل الواجهة بعد الدخول)
+  const set = (u: SessionUser | null) => { qc.setQueryData(['me'], u); qc.removeQueries({ predicate: (q) => q.queryKey[0] !== 'me' }); };
   const value: AuthCtx = {
     user: me.data ?? null, loading: me.isLoading,
     can: (p) => !!me.data?.permissions.includes(p),

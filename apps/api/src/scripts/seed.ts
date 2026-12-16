@@ -4,6 +4,7 @@ import pg from 'pg';
 import { resolveDbUrls } from '../config.js';
 import { PERMISSIONS, ROLES } from '@madad/shared';
 import { hashPassword } from '../core/auth.js';
+import { seedPhase1 } from './seed-phase1.js';
 
 const c = new pg.Client({ connectionString: resolveDbUrls().owner });
 await c.connect();
@@ -88,6 +89,7 @@ if (demo) {
                VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT (template_id,step_order) DO NOTHING`, [i, t, ...s]);
   }
 }
+if (demo) await seedPhase1(c);
 await q('COMMIT');
 console.log('تم إدراج البيانات الأولية' + (demo ? ' والتجريبية' : ''));
 await c.end();

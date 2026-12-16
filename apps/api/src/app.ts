@@ -6,12 +6,25 @@ import { ZodError } from 'zod';
 import { authRoutes } from './core/auth.js';
 import { AppError, mapDbError } from './core/errors.js';
 import { orgRoutes } from './modules/org/routes.js';
+import { catalogRoutes } from './modules/catalog/routes.js';
+import { inventoryRoutes } from './modules/inventory/routes.js';
+import { countRoutes } from './modules/counts/routes.js';
+import { storageRoutes } from './modules/storage/routes.js';
+import { barcodeRoutes } from './modules/barcode/routes.js';
+import { dashboardRoutes } from './modules/dashboard/routes.js';
+import { reportRoutes } from './modules/reports/routes.js';
 import { db, sql } from './db.js';
 
 export async function buildApp() {
-  const app = Fastify({ logger: process.env.NODE_ENV === 'test' ? false : { level: 'info' }, trustProxy: true, bodyLimit: 5 * 1024 * 1024 });
+  const app = Fastify({ logger: process.env.NODE_ENV === 'test' ? false : { level: 'info' }, trustProxy: true, bodyLimit: 8 * 1024 * 1024 });
   await app.register(helmet, { contentSecurityPolicy: false }); // CSP تُضبط في Nginx للواجهة
   await app.register(cookie);
+  // جسم JSON فارغ في طلبات الإجراءات (مثل «إرسال» و«اعتماد») يُعامل ككائن فارغ
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (_req, body, done) => {
+    const text = String(body ?? '').trim();
+    if (!text) return done(null, {});
+    try { done(null, JSON.parse(text)); } catch { done(new AppError(400, 'bad_json', 'صيغة البيانات المرسلة غير صحيحة'), undefined); }
+  });
   await app.register(rateLimit, { max: 300, timeWindow: '1 minute' });
 
   // حماية CSRF: الطلبات المعدِّلة يجب أن تحمل ترويسة لا تستطيع النماذج العابرة للمواقع إرسالها
@@ -28,6 +41,8 @@ export async function buildApp() {
     }
     const mapped = err instanceof AppError ? err : mapDbError(err);
     if (mapped) return reply.status(mapped.status).send({ error: { code: mapped.code, message: mapped.message, details: mapped.details } });
+    if (err.statusCode >= 400 && err.statusCode < 500 && err.statusCode !== 429)
+      return reply.status(err.statusCode).send({ error: { code: 'bad_request', message: 'طلب غير صالح' } });
     if (err.statusCode === 429) return reply.status(429).send({ error: { code: 'rate_limited', message: 'محاولات كثيرة؛ انتظر قليلاً' } });
     req.log.error(err);
     return reply.status(500).send({ error: { code: 'internal', message: 'حدث خطأ غير متوقع، ولم تُحفظ العملية' } });
@@ -42,5 +57,6 @@ export async function buildApp() {
   });
   await app.register(authRoutes);
   await app.register(orgRoutes);
+  for (const r of [catalogRoutes, inventoryRoutes, countRoutes, storageRoutes, barcodeRoutes, dashboardRoutes, reportRoutes]) await app.register(r);
   return app;
 }

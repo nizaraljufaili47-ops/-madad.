@@ -37,7 +37,7 @@ export function AppLayout() {
             </NavLink>
           </li>))}
       </ul>
-      <div className="border-t border-line px-5 py-3 text-xs text-slate">الإصدار 0.1 · المرحلة التحضيرية<br />الرقم بجانب القسم = مرحلة تسليمه</div>
+      <div className="border-t border-line px-5 py-3 text-xs text-slate">الإصدار 0.2 · المرحلة الأولى<br />الرقم بجانب القسم = مرحلة تسليمه</div>
     </nav>
   );
 
