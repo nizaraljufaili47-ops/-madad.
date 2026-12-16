@@ -1,7 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
-import { PERMISSIONS } from '@madad/shared';
 import { authenticate, hashPassword, requirePermission, tenant } from '../../core/auth.js';
 import { audit } from '../../core/audit.js';
 import { AppError, BadRequest, Forbidden, NotFound } from '../../core/errors.js';
@@ -150,7 +149,7 @@ export async function adminRoutes(app: FastifyInstance) {
       const rp = await tx.selectFrom('role_permissions').select(['role_id', 'permission_code']).where('role_id', 'in', roles.map((r) => r.id)).execute();
       return { items: rows.map((r: any) => ({ ...r, locked: r.locked_until && new Date(r.locked_until) > new Date() })),
         roles: roles.map((r) => ({ ...r, permissions: rp.filter((x) => x.role_id === r.id).map((x) => x.permission_code), editable: r.institution_id === req.auth!.institutionId })),
-        permissions: Object.entries(PERMISSIONS).map(([code, p]) => ({ code, module: p.module, name: p.name })) };
+        permissions: (await tx.selectFrom('permissions').select(['code', 'module', 'name_ar as name']).orderBy('module').orderBy('code').execute()) };
     });
   });
 
@@ -235,12 +234,15 @@ export async function adminRoutes(app: FastifyInstance) {
   // أدوار مخصصة للمؤسسة (الأدوار القياسية للعرض فقط)
   const RoleBody = z.object({ code: z.string().trim().min(2).max(40).regex(/^[a-z0-9_]+$/, 'الرمز بأحرف إنجليزية صغيرة'), nameAr: z.string().trim().min(2, 'اسم الدور مطلوب').max(80),
     permissions: z.array(z.string()).min(1, 'اختر صلاحية واحدة على الأقل') });
-  const checkPerms = (perms: string[]) => { const bad = perms.filter((p) => !(p in PERMISSIONS)); if (bad.length) throw BadRequest('صلاحية غير معروفة'); };
+  // الصلاحيات المعروفة تُقرأ من جدول permissions (مصدرها البذر من الحزمة المشتركة)
+  const checkPerms = async (tx: any, perms: string[]) => { const known = (await tx.selectFrom('permissions').select('code').execute()).map((x: any) => x.code);
+    if (perms.some((p) => !known.includes(p))) throw BadRequest('صلاحية غير معروفة'); };
   app.post('/api/admin/roles', auth, async (req) => {
     requirePermission(req, 'users.manage');
-    const b = RoleBody.parse(req.body); checkPerms(b.permissions);
+    const b = RoleBody.parse(req.body);
     if (!isSysAdmin(req) && b.permissions.some((p) => ['users.manage', 'org.manage', 'settings.manage', 'workflows.manage'].includes(p))) throw Forbidden('صلاحيات الإدارة يمنحها مدير النظام');
     return withTenant(tenant(req), async (tx) => {
+      await checkPerms(tx, b.permissions);
       const r = await tx.insertInto('roles').values({ institution_id: req.auth!.institutionId, code: b.code, name_ar: b.nameAr, is_system: false }).returning('id').executeTakeFirstOrThrow();
       await tx.insertInto('role_permissions').values(b.permissions.map((p) => ({ role_id: r.id, permission_code: p }))).execute();
       await log(tx, req, 'role_create', 'role', r.id, null, b); return { id: r.id };
@@ -249,9 +251,10 @@ export async function adminRoutes(app: FastifyInstance) {
   app.put('/api/admin/roles/:id', auth, async (req) => {
     requirePermission(req, 'users.manage');
     const { id } = z.object({ id: uuid }).parse(req.params);
-    const b = RoleBody.omit({ code: true }).parse(req.body); checkPerms(b.permissions);
+    const b = RoleBody.omit({ code: true }).parse(req.body);
     if (!isSysAdmin(req) && b.permissions.some((p) => ['users.manage', 'org.manage', 'settings.manage', 'workflows.manage'].includes(p))) throw Forbidden('صلاحيات الإدارة يمنحها مدير النظام');
     return withTenant(tenant(req), async (tx) => {
+      await checkPerms(tx, b.permissions);
       const role = await tx.selectFrom('roles').selectAll().where('id', '=', id).executeTakeFirst();
       if (!role) throw NotFound('الدور غير موجود');
       if (role.institution_id !== req.auth!.institutionId) throw Forbidden('الأدوار القياسية لا تُعدّل؛ أنشئ دوراً مخصصاً');
