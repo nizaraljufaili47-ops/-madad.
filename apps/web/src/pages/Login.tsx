@@ -1,19 +1,19 @@
 import { useState, type FormEvent } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { ChevronLeft } from 'lucide-react';
+import { api } from '../lib/api';
 import { Navigate } from 'react-router-dom';
 import { Loader2, Eye, EyeOff, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../app/auth';
 import { ApiError } from '../lib/api';
 import { Logo } from '../components/Logo';
 
-const DEMO = [
-  ['pharmacist@demo.madad.om', 'صيدلي'], ['manager@demo.madad.om', 'مسؤول الصيدلية'], ['admin.inst@demo.madad.om', 'إدارة المؤسسة'],
-  ['receiver@demo.madad.om', 'جهة الاستلام'], ['procurement@demo.madad.om', 'مسؤول المشتريات'], ['branch@demo.madad.om', 'مسؤول الفرع'],
-  ['sysadmin@demo.madad.om', 'مدير النظام'], ['private@demo.madad.om', 'صيدلية خاصة'],
-];
-const showDemo = import.meta.env.VITE_SHOW_DEMO_ACCOUNTS !== 'false';
-
 export function Login() {
-  const { user, login } = useAuth();
+  const { user, login, loginDemo } = useAuth();
+  const demo = useQuery({ queryKey: ['demo-accounts'], queryFn: () => api<{ enabled: boolean; items: { email: string; name: string; role: string; branch: string | null; institution: string }[] }>('/api/auth/demo-accounts'), staleTime: Infinity, retry: false });
+  const [picking, setPicking] = useState(''); const [other, setOther] = useState(false);
+  const quick = async (e: string) => { setError(null); setPicking(e); try { await loginDemo(e); } catch (err) { setError(err instanceof ApiError ? err.message : 'تعذّر الدخول'); } finally { setPicking(''); } };
+  const hasDemo = !!demo.data?.enabled && demo.data.items.length > 0;
   const [email, setEmail] = useState(''); const [password, setPassword] = useState('');
   const [show, setShow] = useState(false); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
   if (user) return <Navigate to="/" replace />;
@@ -31,6 +31,16 @@ export function Login() {
         <div className="w-full max-w-[420px]">
           <Logo className="h-11 w-auto mb-10" />
           <h2 className="font-display text-[32px] leading-tight font-semibold mb-2">تسجيل الدخول</h2>
+          {hasDemo && !other ? <>
+            <p className="text-slate mb-6">اختر الحساب للدخول مباشرة. نسخة عرض تجريبية ببيانات وهمية.</p>
+            <ul className="space-y-2">{demo.data!.items.map((a) => <li key={a.email}>
+              <button type="button" disabled={!!picking} onClick={() => quick(a.email)} className="w-full flex items-center gap-3 text-right rounded-[12px] border border-line bg-white px-4 py-3 hover:border-ink-300 hover:bg-sand/40 disabled:opacity-60">
+                <span className="grid place-items-center size-10 rounded-full bg-ink-50 text-ink-700 font-display font-semibold shrink-0">{a.name.charAt(0)}</span>
+                <span className="flex-1 min-w-0"><span className="block font-medium">{a.role}{demo.data!.items.filter((x) => x.role === a.role).length > 1 && a.institution !== demo.data!.items[0].institution && <span className="text-slate font-normal"> — {a.institution}</span>}</span><span className="block text-xs text-slate truncate">{a.name} · {a.branch ?? a.institution}</span></span>
+                {picking === a.email ? <Loader2 size={18} className="animate-spin text-slate" /> : <ChevronLeft size={18} className="text-slate" />}</button></li>)}</ul>
+            {error && <div role="alert" className="mt-4 rounded-[12px] border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
+            <button type="button" className="mt-6 text-sm text-ink-500 hover:underline" onClick={() => setOther(true)}>الدخول بحساب آخر (بالبريد وكلمة المرور)</button>
+          </> : <>
           <p className="text-slate mb-8">أدخل بيانات حسابك في المؤسسة الصحية.</p>
           <form onSubmit={submit} className="space-y-5" noValidate>
             <div>
@@ -51,13 +61,8 @@ export function Login() {
             <button type="submit" className="md-btn-primary w-full" disabled={busy || !email || !password}>
               {busy && <Loader2 size={18} className="animate-spin" />}دخول</button>
           </form>
-          {showDemo && (
-            <details className="mt-8 rounded-[12px] border border-dashed border-amber-300 bg-amber-50/60 px-4 py-3 text-sm">
-              <summary className="cursor-pointer font-medium text-amber-800">حسابات تجريبية للاختبار فقط</summary>
-              <p className="text-slate mt-2 mb-2">كلمة المرور موحدة ومضبوطة في إعدادات الخادم (DEMO_PASSWORD). اختر حساباً لتعبئة البريد:</p>
-              <ul className="grid grid-cols-2 gap-1.5">{DEMO.map(([e, r]) => (
-                <li key={e}><button type="button" onClick={() => setEmail(e)} className="w-full text-right rounded-[10px] bg-white border border-line px-2.5 py-1.5 hover:border-ink-300">{r}</button></li>))}</ul>
-            </details>)}
+          {hasDemo && <button type="button" className="mt-6 text-sm text-ink-500 hover:underline" onClick={() => setOther(false)}>العودة لاختيار حساب تجريبي</button>}
+          </>}
         </div>
       </section>
       <section className="hidden lg:flex relative overflow-hidden bg-ink-800 text-white items-center justify-center p-12">

@@ -4,7 +4,7 @@ import type { SessionUser } from '@madad/shared';
 import { api, ApiError } from '../lib/api';
 
 interface AuthCtx { user: SessionUser | null; loading: boolean; can: (p: string) => boolean;
-  login: (email: string, password: string) => Promise<void>; logout: () => Promise<void>; switchInstitution: (id: string) => Promise<void> }
+  login: (email: string, password: string) => Promise<void>; loginDemo: (email: string) => Promise<void>; logout: () => Promise<void>; switchInstitution: (id: string) => Promise<void> }
 const Ctx = createContext<AuthCtx>(null!);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -18,6 +18,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     user: me.data ?? null, loading: me.isLoading,
     can: (p) => !!me.data?.permissions.includes(p),
     login: async (email, password) => set((await api<{ user: SessionUser }>('/api/auth/login', { method: 'POST', body: { email, password } })).user),
+    loginDemo: async (email) => set((await api<{ user: SessionUser }>('/api/auth/demo-login', { method: 'POST', body: { email } })).user),
     logout: async () => { await api('/api/auth/logout', { method: 'POST', body: {} }).catch(() => {}); set(null); },
     switchInstitution: async (id) => set((await api<{ user: SessionUser }>('/api/auth/switch-institution', { method: 'POST', body: { institutionId: id } })).user),
   };

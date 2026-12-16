@@ -82,6 +82,32 @@ export const tenant = (req: FastifyRequest) => {
 
 const LoginBody = z.object({ email: z.string().trim().email('بريد إلكتروني غير صالح').max(200), password: z.string().min(1).max(200) });
 
+
+// إنشاء جلسة بعد التحقق من الهوية (بكلمة المرور أو الدخول التجريبي السريع)
+async function startSession(req: FastifyRequest, reply: FastifyReply, u: any) {
+  const body = { email: u.email };
+  const logAttempt = (ok: boolean) => db.insertInto('login_attempts').values({ email: body.email, ip: req.ip, success: ok }).execute();
+    const { rows: ms } = await sql<any>`SELECT DISTINCT institution_id FROM midad.auth_user_memberships(${u.id})`.execute(db);
+    if (!ms.length && !u.is_platform_admin) throw new AppError(403, 'no_membership', 'لا توجد مؤسسة مرتبطة بهذا الحساب');
+    // المؤسسة الافتراضية: آخر مؤسسة عمل عليها المستخدم إن كان ما زال عضواً فيها
+    const last = await db.selectFrom('sessions').select('institution_id').where('user_id', '=', u.id).where('institution_id', 'is not', null).orderBy('created_at', 'desc').limit(1).executeTakeFirst();
+    const institutionId: string | null = (last && ms.some((m: any) => m.institution_id === last.institution_id) ? last.institution_id : ms[0]?.institution_id) ?? null;
+    const token = randomBytes(32).toString('base64url');
+    const s = await db.insertInto('sessions').values({ user_id: u.id, token_hash: sha(token), institution_id: institutionId,
+      ip: req.ip, user_agent: req.headers['user-agent']?.slice(0, 300) ?? null,
+      expires_at: new Date(Date.now() + config.sessionHours * 3600_000) }).returning('id').executeTakeFirstOrThrow();
+    await db.updateTable('users').set({ failed_logins: 0, locked_until: null, last_login_at: new Date() }).where('id', '=', u.id).execute();
+    await logAttempt(true);
+    if (institutionId) await withTenant({ userId: u.id, institutionId }, (tx) =>
+      audit(tx, { institutionId, actorId: u.id, action: 'login', entityType: 'session', entityId: s.id, ip: req.ip, requestId: req.id }));
+    setCookie(reply, token);
+    const loaded = await loadSessionUser(u.id, institutionId);
+    return { user: loaded!.user };
+}
+
+// الدخول التجريبي السريع: مفعّل فقط في بيئة العرض (SEED_DEMO=true)، ولحسابات العرض داخل المؤسسات التجريبية فقط
+export const demoLoginEnabled = () => process.env.SEED_DEMO === 'true' || process.env.DEMO_QUICK_LOGIN === 'true';
+
 export async function authRoutes(app: FastifyInstance) {
   app.post('/api/auth/login', { config: { rateLimit: { max: Number(process.env.LOGIN_RATE_LIMIT ?? 10), timeWindow: '1 minute' } } }, async (req, reply) => {
     const body = LoginBody.parse(req.body);
@@ -100,22 +126,24 @@ export async function authRoutes(app: FastifyInstance) {
       await logAttempt(false);
       throw generic;
     }
-    const { rows: ms } = await sql<any>`SELECT DISTINCT institution_id FROM midad.auth_user_memberships(${u.id})`.execute(db);
-    if (!ms.length && !u.is_platform_admin) throw new AppError(403, 'no_membership', 'لا توجد مؤسسة مرتبطة بهذا الحساب');
-    // المؤسسة الافتراضية: آخر مؤسسة عمل عليها المستخدم إن كان ما زال عضواً فيها
-    const last = await db.selectFrom('sessions').select('institution_id').where('user_id', '=', u.id).where('institution_id', 'is not', null).orderBy('created_at', 'desc').limit(1).executeTakeFirst();
-    const institutionId: string | null = (last && ms.some((m: any) => m.institution_id === last.institution_id) ? last.institution_id : ms[0]?.institution_id) ?? null;
-    const token = randomBytes(32).toString('base64url');
-    const s = await db.insertInto('sessions').values({ user_id: u.id, token_hash: sha(token), institution_id: institutionId,
-      ip: req.ip, user_agent: req.headers['user-agent']?.slice(0, 300) ?? null,
-      expires_at: new Date(Date.now() + config.sessionHours * 3600_000) }).returning('id').executeTakeFirstOrThrow();
-    await db.updateTable('users').set({ failed_logins: 0, locked_until: null, last_login_at: new Date() }).where('id', '=', u.id).execute();
-    await logAttempt(true);
-    if (institutionId) await withTenant({ userId: u.id, institutionId }, (tx) =>
-      audit(tx, { institutionId, actorId: u.id, action: 'login', entityType: 'session', entityId: s.id, ip: req.ip, requestId: req.id }));
-    setCookie(reply, token);
-    const loaded = await loadSessionUser(u.id, institutionId);
-    return { user: loaded!.user };
+    return startSession(req, reply, u);
+  });
+
+  app.get('/api/auth/demo-accounts', async () => {
+    if (!demoLoginEnabled()) return { enabled: false, items: [] };
+    const rows = (await sql<any>`SELECT DISTINCT ON (u.email) u.email, u.full_name_ar, m.role_name, m.branch_name, m.institution_name
+      FROM midad.users u CROSS JOIN LATERAL midad.auth_user_memberships(u.id) m WHERE u.is_demo AND u.is_active AND m.institution_is_demo ORDER BY u.email`.execute(db)).rows;
+    const order = ['pharmacist', 'manager', 'admin.inst', 'receiver', 'procurement', 'branch', 'sysadmin', 'private'];
+    rows.sort((a: any, b: any) => order.indexOf(a.email.split('@')[0]) - order.indexOf(b.email.split('@')[0]));
+    return { enabled: true, items: rows.map((r: any) => ({ email: r.email, name: r.full_name_ar, role: r.role_name, branch: r.branch_name, institution: r.institution_name })) };
+  });
+  app.post('/api/auth/demo-login', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req, reply) => {
+    if (!demoLoginEnabled()) throw new AppError(404, 'not_found', 'غير متاح');
+    const { email } = z.object({ email: z.string().trim().email().max(200) }).parse(req.body);
+    const u = await db.selectFrom('users').selectAll().where('email', '=', email).where('is_demo', '=', true).where('is_active', '=', true).executeTakeFirst();
+    const demoInst = u ? (await sql<any>`SELECT bool_and(institution_is_demo) ok FROM midad.auth_user_memberships(${u.id})`.execute(db)).rows[0]?.ok : false;
+    if (!u || !demoInst) throw new AppError(403, 'not_demo', 'الدخول بدون كلمة مرور متاح لحسابات العرض التجريبي فقط');
+    return startSession(req, reply, u);
   });
 
   app.post('/api/auth/logout', async (req, reply) => {
