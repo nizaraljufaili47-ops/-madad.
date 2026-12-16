@@ -11,6 +11,9 @@ const call = (cookie: string, method: string, url: string, payload?: unknown) =>
 beforeAll(async () => {
   app = await buildApp();
   for (const [k, e] of [['ph', 'pharmacist'], ['mgr', 'manager'], ['adm', 'admin.inst'], ['sys', 'sysadmin'], ['prv', 'private'], ['rcv', 'receiver']]) S[k] = (await login(app, `${e}@demo.madad.om`)).cookie;
+  // مدير النظام عضو في عدة مؤسسات: نثبّته على مؤسسة الاختبار الحكومية
+  const gov = (await call(S.adm, 'GET', '/api/auth/me')).json().user.institution.id;
+  await call(S.sys, 'POST', '/api/auth/switch-institution', { institutionId: gov });
 });
 afterAll(async () => { await app.close(); await pool.end(); });
 

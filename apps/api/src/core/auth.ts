@@ -102,7 +102,9 @@ export async function authRoutes(app: FastifyInstance) {
     }
     const { rows: ms } = await sql<any>`SELECT DISTINCT institution_id FROM midad.auth_user_memberships(${u.id})`.execute(db);
     if (!ms.length && !u.is_platform_admin) throw new AppError(403, 'no_membership', 'لا توجد مؤسسة مرتبطة بهذا الحساب');
-    const institutionId: string | null = ms[0]?.institution_id ?? null;
+    // المؤسسة الافتراضية: آخر مؤسسة عمل عليها المستخدم إن كان ما زال عضواً فيها
+    const last = await db.selectFrom('sessions').select('institution_id').where('user_id', '=', u.id).where('institution_id', 'is not', null).orderBy('created_at', 'desc').limit(1).executeTakeFirst();
+    const institutionId: string | null = (last && ms.some((m: any) => m.institution_id === last.institution_id) ? last.institution_id : ms[0]?.institution_id) ?? null;
     const token = randomBytes(32).toString('base64url');
     const s = await db.insertInto('sessions').values({ user_id: u.id, token_hash: sha(token), institution_id: institutionId,
       ip: req.ip, user_agent: req.headers['user-agent']?.slice(0, 300) ?? null,

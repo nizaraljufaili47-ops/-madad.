@@ -16,6 +16,8 @@ const stockAt = async (cookie: string, med: string, branch: string) => {
 beforeAll(async () => {
   app = await buildApp();
   for (const [k, e] of [['ph', 'pharmacist'], ['mgr', 'manager'], ['adm', 'admin.inst'], ['br', 'branch'], ['proc', 'procurement'], ['sys', 'sysadmin']]) S[k] = (await login(app, `${e}@demo.madad.om`)).cookie;
+  const gov = (await call(S.mgr, 'GET', '/api/auth/me')).json().user.institution.id;
+  await call(S.sys, 'POST', '/api/auth/switch-institution', { institutionId: gov });
   const branches = (await call(S.sys, 'GET', '/api/org/branches')).json().items;
   S.b1 = (await call(S.mgr, 'GET', '/api/org/branches')).json().items[0].id;
   S.b2 = (await call(S.br, 'GET', '/api/org/branches')).json().items[0].id;

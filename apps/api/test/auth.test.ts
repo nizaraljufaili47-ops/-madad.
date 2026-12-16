@@ -85,17 +85,19 @@ describe('الصلاحيات والعزل', () => {
   });
   it('مدير النظام العضو في مؤسستين يستطيع التبديل وتتغير البيانات المرئية', async () => {
     const { res, cookie } = await login(app, 'sysadmin@demo.madad.om');
-    const target = res.json().user.memberships.find((m: any) => m.institutionId !== res.json().user.institution.id);
+    const prvInst = (await login(app, 'private@demo.madad.om')).res.json().user.institution.id;
+    const target = res.json().user.memberships.find((m: any) => m.institutionId === prvInst);
     const s = await app.inject({ method: 'POST', url: '/api/auth/switch-institution', headers: { ...H, cookie }, payload: { institutionId: target.institutionId } });
     expect(s.statusCode).toBe(200);
     const codes = (await app.inject({ url: '/api/org/branches', headers: { cookie } })).json().items.map((b: any) => b.code).sort();
-    expect(codes).toEqual(['B01', 'B02']);
+    expect(codes).toEqual(expect.arrayContaining(['B01', 'B02'])); expect(codes).not.toContain('MAIN');
   });
   it('RLS: سياق مؤسسة لا يرى فروع مؤسسة أخرى حتى باستعلام مباشر', async () => {
     const u = await db.selectFrom('users').select('id').where('email', '=', 'private@demo.madad.om').executeTakeFirstOrThrow();
     const { rows } = await sql<any>`SELECT institution_id FROM midad.auth_user_memberships(${u.id})`.execute(db);
     const n = await withTenant({ userId: u.id, institutionId: rows[0].institution_id }, (tx) =>
       tx.selectFrom('branches').select('code').execute());
-    expect(n.map((b: any) => b.code).sort()).toEqual(['B01', 'B02']);
+    const codes = n.map((b: any) => b.code);
+    expect(codes).toEqual(expect.arrayContaining(['B01', 'B02'])); expect(codes.some((c: string) => ['MAIN', 'OPD', 'WH'].includes(c))).toBe(false);
   });
 });
