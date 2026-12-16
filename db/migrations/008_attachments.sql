@@ -1,4 +1,4 @@
--- المرفقات تُحفظ داخل قاعدة البيانات (الاستضافة السحابية لا توفر قرصاً دائماً). الحد 5 ميغابايت للملف.
+-- المرفقات تُحفظ داخل قاعدة البيانات (الاستضافة السحابية لا توفر قرصاً دائماً). التطبيق يحد الملف بـ3 ميغابايت؛ القيد هنا 5 كحد أقصى مطلق.
 SET search_path = midad, public;
 ALTER TABLE attachments ADD COLUMN IF NOT EXISTS label text;
 CREATE TABLE IF NOT EXISTS attachment_blobs (

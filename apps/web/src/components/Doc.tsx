@@ -56,7 +56,7 @@ export function Attachments({ ownerType, ownerId, canUpload, labels = [] }: { ow
   const qc = useQueryClient(); const toast = useToast(); const ref = useRef<HTMLInputElement>(null);
   const [label, setLabel] = useState(labels[0] ?? ''); const [busy, setBusy] = useState(false);
   const upload = async (f: File) => {
-    if (f.size > 5 * 1024 * 1024) { toast('err', 'حجم الملف يتجاوز 5 ميغابايت'); return; }
+    if (f.size > 3 * 1024 * 1024) { toast('err', 'حجم الملف يتجاوز 3 ميغابايت'); return; }
     setBusy(true);
     try {
       const b64 = await new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(f); });
@@ -73,7 +73,7 @@ export function Attachments({ ownerType, ownerId, canUpload, labels = [] }: { ow
       {labels.length > 0 && <select className="md-input w-auto" value={label} onChange={(e) => setLabel(e.target.value)} aria-label="نوع المستند">
         {labels.map((l) => <option key={l} value={l}>{l}</option>)}<option value="">مرفق آخر</option></select>}
       <input ref={ref} type="file" className="hidden" accept="application/pdf,image/png,image/jpeg,image/webp" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
-      <button type="button" className="md-btn-secondary" disabled={busy} onClick={() => ref.current?.click()}>{busy ? <Upload size={16} className="animate-pulse" /> : <Paperclip size={16} />}{busy ? 'جارٍ الرفع…' : 'إرفاق ملف (PDF أو صورة، حتى 5 ميغابايت)'}</button></div>}
+      <button type="button" className="md-btn-secondary" disabled={busy} onClick={() => ref.current?.click()}>{busy ? <Upload size={16} className="animate-pulse" /> : <Paperclip size={16} />}{busy ? 'جارٍ الرفع…' : 'إرفاق ملف (PDF أو صورة، حتى 3 ميغابايت)'}</button></div>}
   </div>;
 }
 

@@ -22,13 +22,14 @@ export async function attachmentRoutes(app: FastifyInstance) {
       .select(['a.id', 'a.file_name', 'a.mime_type', 'a.size_bytes', 'a.label', 'a.uploaded_at', 'u.full_name_ar as uploaded_by_name'])
       .where('a.owner_type', '=', q.ownerType).where('a.owner_id', '=', q.ownerId).where('a.deleted_at', 'is', null).orderBy('a.uploaded_at').execute() }));
   });
-  app.post('/api/attachments', auth, async (req) => {
+  // حد 3 ميغابايت للملف: جسم الطلب بترميز base64 يبقى دون حد منصة الاستضافة (4.5 ميغابايت)
+  app.post('/api/attachments', { ...auth, bodyLimit: 4_300_000 }, async (req) => {
     const b = z.object({ ownerType: z.enum(OWNERS as [string, ...string[]]), ownerId: uuid, fileName: z.string().trim().min(1).max(200),
-      mimeType: z.string(), contentBase64: z.string().max(7_200_000), label: z.string().trim().max(120).optional().nullable() }).parse(req.body);
+      mimeType: z.string(), contentBase64: z.string().max(4_200_000), label: z.string().trim().max(120).optional().nullable() }).parse(req.body);
     if (!allowed(req.auth!.permissions, b.ownerType)) throw Forbidden();
     if (!MIME.includes(b.mimeType)) throw BadRequest('نوع الملف غير مسموح (PDF أو صورة أو Excel أو CSV فقط)');
     const data = Buffer.from(b.contentBase64, 'base64');
-    if (!data.length || data.length > 5 * 1024 * 1024) throw BadRequest('حجم الملف يجب ألا يتجاوز 5 ميغابايت');
+    if (!data.length || data.length > 3 * 1024 * 1024) throw BadRequest('حجم الملف يجب ألا يتجاوز 3 ميغابايت');
     // تحقق من توقيع الملف الفعلي وليس الامتداد فقط
     const sig = data.subarray(0, 4).toString('hex');
     const okSig = b.mimeType === 'application/pdf' ? sig === '25504446' : b.mimeType === 'image/png' ? sig === '89504e47' : b.mimeType === 'image/jpeg' ? sig.startsWith('ffd8')

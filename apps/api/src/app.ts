@@ -53,7 +53,7 @@ export async function buildApp() {
     const mapped = err instanceof AppError ? err : mapDbError(err);
     if (mapped) return reply.status(mapped.status).send({ error: { code: mapped.code, message: mapped.message, details: mapped.details } });
     if (err.statusCode >= 400 && err.statusCode < 500 && err.statusCode !== 429)
-      return reply.status(err.statusCode).send({ error: { code: 'bad_request', message: 'طلب غير صالح' } });
+      return reply.status(err.statusCode).send({ error: { code: err.statusCode === 413 ? 'too_large' : 'bad_request', message: err.statusCode === 413 ? 'حجم البيانات أكبر من المسموح (الحد 3 ميغابايت للملف)' : 'طلب غير صالح' } });
     if (err.statusCode === 429) return reply.status(429).send({ error: { code: 'rate_limited', message: 'محاولات كثيرة؛ انتظر قليلاً' } });
     req.log.error(err);
     return reply.status(500).send({ error: { code: 'internal', message: 'حدث خطأ غير متوقع، ولم تُحفظ العملية' } });
