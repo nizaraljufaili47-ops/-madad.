@@ -112,7 +112,7 @@ export function BranchSelect({ value, onChange, allowAll = true }: { value: stri
 }
 
 // ——— البحث عن دواء بالاسم أو الرمز أو الباركود ———
-export interface MedOption { id: string; code: string; name_ar: string; unit: string; strength?: string | null; dosage_form: string; storage_requirement: string; qty_available?: string }
+export interface MedOption { id: string; code: string; name_ar: string; unit: string; strength?: string | null; dosage_form: string; storage_requirement: string; qty_available?: string; rx_class?: string }
 export function MedicinePicker({ value, onChange, branchId, autoFocus }: { value: MedOption | null; onChange: (m: MedOption | null) => void; branchId?: string; autoFocus?: boolean }) {
   const [term, setTerm] = useState(''); const [open, setOpen] = useState(false); const [debounced, setDebounced] = useState('');
   const box = useRef<HTMLDivElement>(null);

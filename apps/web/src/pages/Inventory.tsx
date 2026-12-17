@@ -50,7 +50,7 @@ export function Inventory() {
           const days = m.nearest_expiry ? Math.round((new Date(m.nearest_expiry).getTime() - Date.now()) / 86400_000) : null;
           return <tr key={m.id} className="hover:bg-sand/40">
             <td className="px-3 py-2.5"><Link to={`/inventory/${m.id}`} className="font-medium hover:underline">{m.name_ar}</Link>
-              <div className="text-xs text-slate">{m.code} · {m.dosage_form}{m.strength ? ` · ${m.strength}` : ''}{m.is_controlled ? ' · مراقب' : ''}</div></td>
+              <div className="text-xs text-slate">{m.code} · {m.dosage_form}{m.strength ? ` · ${m.strength}` : ''}</div>{m.rx_class && m.rx_class !== 'prescription' && <span className={`inline-block mt-0.5 text-[11px] rounded-full px-2 ${m.rx_class === 'otc' ? 'bg-mint-50 text-mint-800' : 'bg-red-50 text-red-700'}`}>{m.rx_class === 'otc' ? 'بدون وصفة' : 'مراقب'}</span>}</td>
             <td className="px-3 py-2.5 text-slate whitespace-nowrap">{m.category_name ?? '—'}</td>
             <td className="px-3 py-2.5 whitespace-nowrap"><b className={avail === 0 ? 'text-red-700' : avail <= min ? 'text-amber-700' : ''}>{fmtQty(avail)}</b> <span className="text-xs text-slate">{m.unit}</span>
               {Number(m.qty_quarantined) > 0 && <div className="text-xs text-red-700">معزول {fmtQty(m.qty_quarantined)}</div>}

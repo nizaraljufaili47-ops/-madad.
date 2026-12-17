@@ -1,3 +1,4 @@
+import { RX_CLASS } from '../lib/labels';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -42,7 +43,7 @@ export function MedicineDetail() {
         <div className="text-xs text-slate">إجمالي الموجود {fmtQty(total)}</div></div>
       <div className="md-card p-4 text-sm space-y-1"><div><span className="text-slate">الشكل: </span>{m.dosage_form}{m.strength ? ` · ${m.strength}` : ''}</div>
         <div><span className="text-slate">التخزين: </span>{STORAGE_LABEL[m.storage_requirement]}</div><div><span className="text-slate">التصنيف: </span>{m.category_name ?? '—'}</div>
-        {m.is_controlled && <Badge tone="red">دواء مراقب</Badge>}</div>
+        <Badge tone={RX_CLASS[m.rx_class ?? 'prescription'][1]}>{RX_CLASS[m.rx_class ?? 'prescription'][0]}</Badge></div>
       <div className="md-card p-4 text-sm"><div className="flex justify-between mb-1"><span className="text-slate">الحد الأدنى حسب الفرع</span>
         {can('inventory.manage_catalog') && <button className="text-ink-500 text-xs hover:underline" onClick={() => { setMinF({ branchId: st[0]?.branch_id ?? branches.data?.items[0]?.id ?? '', minQty: st[0]?.min_qty ?? '', maxQty: st[0]?.max_qty ?? '', leadTimeDays: st[0]?.lead_time_days ?? '' }); setMinDlg(true); }}>تعديل</button>}</div>
         {st.length ? st.map((s: any) => <div key={s.branch_id}>{s.branch_name}: <b>{fmtQty(s.min_qty)}</b>{s.lead_time_days ? ` · توريد ${s.lead_time_days} يوماً` : ''}</div>) : <span className="text-slate">غير محدد</span>}</div>

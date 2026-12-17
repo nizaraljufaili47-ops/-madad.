@@ -6,6 +6,11 @@ import { BadRequest, NotFound } from '../../core/errors.js';
 import { optText, pageParams, pickBranch, uuid } from '../../core/helpers.js';
 import { sql, withTenant } from '../../db.js';
 
+// تصنيف الوصفة: «مراقب» يعني دائماً is_controlled = true، والعكس
+export const rxFields = (rx: string | undefined, controlled: boolean | undefined) => {
+  const rx_class = rx ?? (controlled ? 'controlled' : 'prescription');
+  return { rx_class, is_controlled: rx_class === 'controlled' };
+};
 const MedicineBody = z.object({
   code: z.string().trim().min(1, 'الرمز مطلوب').max(50),
   nameAr: z.string().trim().min(2, 'اسم الدواء مطلوب').max(200),
@@ -16,6 +21,7 @@ const MedicineBody = z.object({
   packSize: z.coerce.number().int().positive().optional().nullable(),
   storageRequirement: z.enum(['room', 'cool', 'fridge', 'freezer']).default('room'),
   isControlled: z.boolean().default(false),
+  rxClass: z.enum(['otc', 'prescription', 'controlled']).optional(),
   defaultUnitPrice: z.coerce.number().min(0).optional().nullable(),
   barcode: optText(64),
 });
@@ -61,6 +67,7 @@ export async function catalogRoutes(app: FastifyInstance) {
     const q = pageParams.extend({
       search: z.string().trim().max(100).optional(), categoryId: uuid.optional(), branchId: uuid.optional(),
       status: z.enum(['all', 'low', 'out', 'expiring', 'quarantined']).default('all'),
+      rxClass: z.enum(['otc', 'prescription', 'controlled']).optional(),
       sort: z.enum(['name', 'qty', 'expiry']).default('name'),
     }).parse(req.query);
     const branchId = pickBranch(req, q.branchId);
@@ -86,6 +93,7 @@ export async function catalogRoutes(app: FastifyInstance) {
           eb.exists(eb.selectFrom('medicine_barcodes as mb').whereRef('mb.medicine_id', '=', 'm.id').where('mb.barcode', '=', q.search!))]));
       }
       if (q.categoryId) base = base.where('m.category_id', '=', q.categoryId);
+      if (q.rxClass) base = base.where('m.rx_class', '=', q.rxClass);
       if (q.status === 'low') base = base.where(sql<boolean>`coalesce(st.qty_available,0) > 0 AND coalesce(st.qty_available,0) <= coalesce(mn.min_qty,0)`);
       if (q.status === 'out') base = base.where(sql<boolean>`coalesce(st.qty_available,0) = 0`);
       if (q.status === 'expiring') base = base.where(sql<boolean>`st.nearest_expiry <= current_date + 90`);
@@ -93,7 +101,7 @@ export async function catalogRoutes(app: FastifyInstance) {
       const total = await base.select(sql<number>`count(*)::int`.as('n')).executeTakeFirstOrThrow();
       const order = q.sort === 'qty' ? sql`coalesce(st.qty_available,0) ASC` : q.sort === 'expiry' ? sql`st.nearest_expiry ASC NULLS LAST` : sql`m.name_ar ASC`;
       const items = await base.select(['m.id', 'm.code', 'm.name_ar', 'm.name_en', 'm.generic_name', 'm.dosage_form', 'm.strength', 'm.unit',
-        'm.storage_requirement', 'm.is_controlled', 'c.name_ar as category_name',
+        'm.storage_requirement', 'm.is_controlled', 'm.rx_class', 'c.name_ar as category_name',
         sql<string>`coalesce(st.qty_on_hand,0)`.as('qty_on_hand'), sql<string>`coalesce(st.qty_available,0)`.as('qty_available'),
         sql<string>`coalesce(st.qty_quarantined,0)`.as('qty_quarantined'), sql<string>`coalesce(st.qty_expired,0)`.as('qty_expired'),
         sql<string>`coalesce(st.stock_value,0)`.as('stock_value'), 'st.nearest_expiry', sql<number>`coalesce(st.batch_count,0)`.as('batch_count'),
@@ -140,7 +148,7 @@ export async function catalogRoutes(app: FastifyInstance) {
       if (exists) throw BadRequest('رمز الدواء مستخدم مسبقاً');
       const m = await tx.insertInto('medicines').values({ institution_id: req.auth!.institutionId, code: b.code, name_ar: b.nameAr, name_en: b.nameEn,
         generic_name: b.genericName, category_id: b.categoryId ?? null, dosage_form: b.dosageForm, strength: b.strength, unit: b.unit, pack_size: b.packSize ?? null,
-        storage_requirement: b.storageRequirement, is_controlled: b.isControlled, default_unit_price: b.defaultUnitPrice ?? null })
+        storage_requirement: b.storageRequirement, ...rxFields(b.rxClass, b.isControlled), default_unit_price: b.defaultUnitPrice ?? null })
         .returning(['id', 'code', 'name_ar']).executeTakeFirstOrThrow();
       if (b.barcode) await tx.insertInto('medicine_barcodes').values({ institution_id: req.auth!.institutionId, medicine_id: m.id, barcode: b.barcode }).execute();
       await audit(tx, { institutionId: req.auth!.institutionId, actorId: req.auth!.userId, action: 'create', entityType: 'medicine', entityId: m.id, after: b });
@@ -157,12 +165,57 @@ export async function catalogRoutes(app: FastifyInstance) {
       if (!before) throw NotFound('الدواء غير موجود');
       const map: Record<string, unknown> = { code: b.code, name_ar: b.nameAr, name_en: b.nameEn, generic_name: b.genericName, category_id: b.categoryId,
         dosage_form: b.dosageForm, strength: b.strength, unit: b.unit, pack_size: b.packSize, storage_requirement: b.storageRequirement,
-        is_controlled: b.isControlled, default_unit_price: b.defaultUnitPrice };
+        ...(b.rxClass !== undefined || b.isControlled !== undefined ? rxFields(b.rxClass, b.isControlled ?? before.is_controlled) : {}), default_unit_price: b.defaultUnitPrice };
       const set = Object.fromEntries(Object.entries(map).filter(([, v]) => v !== undefined));
       if (!Object.keys(set).length) throw BadRequest('لا توجد تغييرات');
       const after = await tx.updateTable('medicines').set(set).where('id', '=', id).returningAll().executeTakeFirstOrThrow();
       await audit(tx, { institutionId: req.auth!.institutionId, actorId: req.auth!.userId, action: 'update', entityType: 'medicine', entityId: id, before, after });
       return after;
+    });
+  });
+
+  // تغيير تصنيف الوصفة (يُسجل في التدقيق)
+  app.put('/api/medicines/:id/rx-class', auth, async (req) => {
+    requirePermission(req, 'inventory.manage_catalog');
+    const { id } = z.object({ id: uuid }).parse(req.params);
+    const b = z.object({ rxClass: z.enum(['otc', 'prescription', 'controlled']) }).parse(req.body);
+    return withTenant(tenant(req), async (tx) => {
+      const before = await tx.selectFrom('medicines').select(['rx_class', 'is_controlled', 'name_ar']).where('id', '=', id).executeTakeFirst();
+      if (!before) throw NotFound('الدواء غير موجود');
+      await tx.updateTable('medicines').set(rxFields(b.rxClass, undefined)).where('id', '=', id).execute();
+      await audit(tx, { institutionId: req.auth!.institutionId, actorId: req.auth!.userId, action: 'rx_class_change', entityType: 'medicine', entityId: id, before, after: b });
+      return { ok: true };
+    });
+  });
+
+  app.get('/api/prescriptions/summary', auth, async (req) => {
+    requirePermission(req, 'inventory.view');
+    return withTenant(tenant(req), async (tx) => {
+      const counts = await tx.selectFrom('medicines').select(['rx_class', sql<number>`count(*)::int`.as('n')]).where('is_active', '=', true).groupBy('rx_class').execute();
+      const sc = req.auth!.branchScope;
+      let d = tx.selectFrom('dispense_prescriptions').select([sql<number>`count(*)::int`.as('n'), sql<string>`coalesce(sum(qty),0)`.as('qty')]).where('created_at', '>', sql<Date>`now() - interval '30 days'`);
+      if (sc) d = d.where('branch_id', 'in', sc);
+      return { counts: Object.fromEntries(counts.map((c) => [c.rx_class, c.n])), last30: await d.executeTakeFirstOrThrow() };
+    });
+  });
+
+  // سجل الصرف بوصفة طبية
+  app.get('/api/prescriptions/log', auth, async (req) => {
+    requirePermission(req, 'inventory.view');
+    const q = pageParams.extend({ branchId: uuid.optional(), search: z.string().trim().max(100).optional(), rxClass: z.enum(['prescription', 'controlled']).optional(),
+      from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).parse(req.query);
+    const branchId = pickBranch(req, q.branchId);
+    return withTenant(tenant(req), async (tx) => {
+      let base = tx.selectFrom('dispense_prescriptions as p').innerJoin('medicines as m', 'm.id', 'p.medicine_id').innerJoin('branches as b', 'b.id', 'p.branch_id').innerJoin('users as u', 'u.id', 'p.dispensed_by');
+      if (branchId) base = base.where('p.branch_id', '=', branchId); else if (req.auth!.branchScope) base = base.where('p.branch_id', 'in', req.auth!.branchScope);
+      if (q.rxClass) base = base.where('p.rx_class', '=', q.rxClass);
+      if (q.search) base = base.where((eb) => eb.or([eb('p.rx_number', 'ilike', `%${q.search}%`), eb('p.prescriber', 'ilike', `%${q.search}%`), eb('m.name_ar', 'ilike', `%${q.search}%`), eb('p.patient_ref', 'ilike', `%${q.search}%`)]));
+      if (q.from) base = base.where('p.created_at', '>=', new Date(q.from + 'T00:00:00+04:00'));
+      if (q.to) base = base.where('p.created_at', '<', new Date(new Date(q.to + 'T00:00:00+04:00').getTime() + 86400_000));
+      const total = await base.select(sql<number>`count(*)::int`.as('n')).executeTakeFirstOrThrow();
+      const items = await base.select(['p.id', 'p.rx_number', 'p.prescriber', 'p.issuer', 'p.rx_date', 'p.patient_ref', 'p.qty', 'p.rx_class', 'p.created_at', 'm.id as medicine_id', 'm.name_ar', 'm.unit', 'b.name_ar as branch_name', 'u.full_name_ar as dispensed_by_name'])
+        .orderBy('p.created_at', 'desc').limit(q.pageSize).offset((q.page - 1) * q.pageSize).execute();
+      return { items, total: total.n, page: q.page, pageSize: q.pageSize };
     });
   });
 

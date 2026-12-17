@@ -14,12 +14,13 @@ export const norm = (s: string) => s.replace(/[ً-ٰٟـ]/g, '').replace(/[أإ�
 // الكلمات القصيرة (3 أحرف فأقل) تُطابق ككلمة كاملة لتجنب مطابقة جزء من كلمة أخرى
 const has = (t: string, words: string[]) => { const toks = t.split(' '); return words.some((w) => { const n = norm(w); return n.length <= 3 && !n.includes(' ') ? toks.includes(n) : t.includes(n); }); };
 const STOP = ['كم', 'رصيد', 'الرصيد', 'عندنا', 'لدينا', 'متوفر', 'متوفره', 'هل', 'ما', 'ماهو', 'هو', 'هي', 'من', 'في', 'على', 'عن', 'الى', 'كميه', 'الكميه', 'دواء', 'الدواء', 'توقع', 'تنبؤ', 'استهلاك',
-  'الاستهلاك', 'الشهر', 'القادم', 'الجاي', 'صرف', 'المصروف', 'اخر', 'يوم', 'شهر', 'حق', 'مال', 'تبع', 'ابي', 'اريد', 'اعرف', 'عطني', 'اعطني', 'وش', 'ايش', 'شو', 'لو', 'سمحت', 'المتاح', 'متاح', 'باقي', 'الباقي', 'تشغيله', 'دفعه', 'دفعات'];
+  'الاستهلاك', 'الشهر', 'القادم', 'الجاي', 'صرف', 'المصروف', 'اخر', 'يوم', 'شهر', 'حق', 'مال', 'تبع', 'ابي', 'اريد', 'اعرف', 'عطني', 'اعطني', 'وش', 'ايش', 'شو', 'لو', 'سمحت', 'المتاح', 'متاح', 'باقي', 'الباقي', 'تشغيله', 'دفعه', 'دفعات', 'يحتاج', 'تحتاج', 'يحتاجون', 'وصفه', 'طبيه', 'بدون', 'مراقب', 'يصرف', 'ينصرف'];
 const fmt = (n: unknown) => { const x = Number(n ?? 0); return Number.isInteger(x) ? x.toLocaleString('en-US') : x.toLocaleString('en-US', { maximumFractionDigits: 2 }); };
 const d10 = (d: unknown) => (d ? String(d instanceof Date ? d.toISOString() : d).slice(0, 10) : '');
 
 async function findMedicine(tx: Transaction<any>, text: string) {
-  const t = norm(text).split(' ').filter((w) => w.length > 1 && !STOP.includes(w)).join(' ');
+  // نزيل «ال» التعريف من الكلمات الطويلة لأن أسماء الأدوية مخزنة بدونها غالباً
+  const t = norm(text).split(' ').filter((w) => w.length > 1 && !STOP.includes(w)).map((w) => (w.startsWith('ال') && w.length > 5 ? w.slice(2) : w)).join(' ');
   if (t.length < 3) return null;
   const r = (await sql<any>`SELECT id, name_ar, unit, code, greatest(word_similarity(${t}, lower(name_ar)), word_similarity(${t}, lower(coalesce(name_en,''))), word_similarity(${t}, lower(coalesce(generic_name,''))),
       CASE WHEN lower(code) = ANY(string_to_array(${t}, ' ')) THEN 1 ELSE 0 END) s
@@ -78,6 +79,18 @@ async function answer(tx: Transaction<any>, req: FastifyRequest, message: string
     const L: Record<string, string> = { new: 'جديد', under_review: 'قيد المراجعة', approved: 'معتمد', sent: 'مرسل للمورد', partially_received: 'استلام جزئي' };
     return { tool: 'open_pos', sources: ['طلبات الشراء'], text: rows.length ? `${rows.length} طلب شراء غير مكتمل:` : 'لا توجد طلبات شراء غير مكتملة.',
       table: rows.length ? { columns: ['الرقم', 'المورد', 'الحالة', 'التوريد المتوقع'], rows: rows.map((r: any) => [r.number, r.sup, L[r.status], d10(r.expected_at) || '—']) } : undefined, links: [{ label: 'الشراء والتوريد', href: '/procurement' }] };
+  }
+  if (has(t, ['وصفه', 'وصفة', 'بدون وصفه', 'otc', 'مراقب'])) {
+    if (!p.has('inventory.view')) return deny('المخزون');
+    const L: Record<string, string> = { otc: 'يُصرف بدون وصفة طبية', prescription: 'لا يُصرف إلا بوصفة طبية', controlled: 'دواء مراقب: يتطلب وصفة خاصة ومرجع المريض' };
+    if (med) {
+      const r = (await sql<any>`SELECT rx_class FROM midad.medicines WHERE id = ${med.id}`.execute(tx)).rows[0];
+      return { tool: 'rx_class', sources: ['تصنيف الصرف في بطاقة الدواء (يحدده الصيدلي المسؤول في مؤسستك)'], text: `«${med.name_ar}»: ${L[r.rx_class]}.`, links: [{ label: 'قائمة الوصفات الطبية', href: `/prescriptions${r.rx_class === 'prescription' ? '' : `?tab=${r.rx_class}`}` }] };
+    }
+    const cls = has(t, ['بدون']) ? 'otc' : has(t, ['مراقب']) ? 'controlled' : 'prescription';
+    const rows = (await sql<any>`SELECT name_ar FROM midad.medicines WHERE is_active AND rx_class = ${cls} ORDER BY name_ar LIMIT 30`.execute(tx)).rows;
+    return { tool: 'rx_list', sources: ['تصنيف الصرف في بطاقات الأدوية'], text: `الأدوية التي ${cls === 'otc' ? 'تُصرف بدون وصفة' : cls === 'controlled' ? 'تُصنف مراقبة' : 'تحتاج وصفة طبية'} (${rows.length}${rows.length === 30 ? '+' : ''}): ${rows.map((r: any) => r.name_ar).join('، ')}.`,
+      links: [{ label: 'فتح القائمة كاملة', href: `/prescriptions${cls === 'prescription' ? '' : `?tab=${cls}`}` }] };
   }
   if (has(t, ['مهامي', 'مهام', 'بانتظاري', 'المعلق', 'ماذا علي', 'وش علي'])) {
     const r = await req.server.inject({ method: 'GET', url: '/api/tasks', headers: { cookie: req.headers.cookie ?? '' } });

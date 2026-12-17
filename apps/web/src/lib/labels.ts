@@ -23,3 +23,4 @@ export const NOTE_KIND: Record<string, string> = { low_stock: 'نقص', expiry: 
   disposal_submitted: 'تقرير تخلص', disposal_returned: 'تقرير تخلص', disposal_approved: 'تقرير تخلص', disposal_rejected: 'تقرير تخلص', disposal_referred: 'تقرير تخلص', disposal_pickup: 'تقرير تخلص', disposal_received: 'تقرير تخلص',
   transfer_request: 'تحويل', transfer_approve: 'تحويل', transfer_reject: 'تحويل', transfer_dispatch: 'تحويل', transfer_dispatched: 'تحويل', transfer_received: 'تحويل',
   po_review: 'شراء', po_approved: 'شراء', po_rejected: 'شراء', po_sent: 'شراء', po_received: 'شراء', shift_handover: 'مناوبة', shift_comment: 'مناوبة', shift_accepted: 'مناوبة' };
+export const RX_CLASS: Record<string, [string, 'mint' | 'amber' | 'red' | 'ink' | 'gray']> = { otc: ['بدون وصفة', 'mint'], prescription: ['بوصفة طبية', 'ink'], controlled: ['مراقب — وصفة خاصة', 'red'] };

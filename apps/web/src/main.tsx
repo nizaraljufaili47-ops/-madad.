@@ -24,6 +24,7 @@ import { RecallDetail, RecallList } from './pages/Recalls';
 import { ShiftDetail, ShiftList } from './pages/Shifts';
 import { ForecastDetail, ForecastPage } from './pages/Forecast';
 import { WastePage } from './pages/Waste';
+import { PrescriptionsPage } from './pages/Prescriptions';
 import { AssistantPage } from './pages/Assistant';
 import { ChangePassword, OrgPage, SettingsPage, UsersPage } from './pages/Admin';
 import { Logo } from './components/Logo';
@@ -73,6 +74,7 @@ createRoot(document.getElementById('root')!).render(
               <Route path="/forecast" element={<ForecastPage />} />
               <Route path="/forecast/:id" element={<ForecastDetail />} />
               <Route path="/waste" element={<WastePage />} />
+              <Route path="/prescriptions" element={<PrescriptionsPage />} />
               <Route path="/assistant" element={<AssistantPage />} />
               <Route path="/org" element={<OrgPage />} />
               <Route path="/users" element={<UsersPage />} />

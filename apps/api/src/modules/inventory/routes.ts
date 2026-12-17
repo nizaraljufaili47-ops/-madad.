@@ -103,9 +103,19 @@ export async function inventoryRoutes(app: FastifyInstance) {
   app.post('/api/stock/dispense', auth, async (req) => {
     requirePermission(req, 'inventory.dispense');
     const b = z.object({ medicineId: uuid, branchId: uuid, qty, batchId: uuid.optional().nullable(),
-      overrideReason: optText(300), note: optText(300) }).parse(req.body);
+      overrideReason: optText(300), note: optText(300),
+      prescription: z.object({ rxNumber: z.string().trim().min(1, 'رقم الوصفة مطلوب').max(60), prescriber: z.string().trim().min(2, 'اسم الطبيب الواصف مطلوب').max(120),
+        issuer: optText(150), rxDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable().or(z.literal('').transform(() => null)), patientRef: optText(80) }).optional().nullable() }).parse(req.body);
     assertBranch(req, b.branchId);
     return withTenant(tenant(req), (tx) => idempotent(tx, req, 'dispense', async () => {
+      // الأدوية التي تحتاج وصفة لا تُصرف إلا ببيانات الوصفة؛ المراقبة تحتاج أيضاً مرجع المريض
+      const med = await tx.selectFrom('medicines').select(['rx_class', 'name_ar']).where('id', '=', b.medicineId).executeTakeFirst();
+      if (!med) throw NotFound('الدواء غير موجود');
+      if (med.rx_class !== 'otc') {
+        if (!b.prescription) throw new AppError(400, 'prescription_required', `«${med.name_ar}» ${med.rx_class === 'controlled' ? 'دواء مراقب' : 'دواء بوصفة طبية'}: أدخل رقم الوصفة واسم الطبيب الواصف`);
+        if (med.rx_class === 'controlled' && !b.prescription.patientRef) throw new AppError(400, 'patient_required', 'الدواء المراقب يتطلب مرجع المريض (الرقم المدني أو رقم الملف)');
+        if (b.prescription.rxDate && b.prescription.rxDate > new Date().toISOString().slice(0, 10)) throw BadRequest('تاريخ الوصفة في المستقبل');
+      }
       const settings = await tx.selectFrom('institution_settings').select('fefo_policy').executeTakeFirst();
       const policy = settings?.fefo_policy ?? 'enforce';
       const rows = await tx.selectFrom('v_dispensable_stock').select(['batch_id', 'batch_no', 'exp_date', 'location_id', 'qty_available'])
@@ -139,7 +149,10 @@ export async function inventoryRoutes(app: FastifyInstance) {
       }
       const ref = randomUUID();
       const reason = overridden ? `صرف بتجاوز FEFO: ${b.overrideReason}` : (b.note ?? 'صرف');
-      for (const p of plan) await post(tx, { batchId: p.batch_id, locationId: p.location_id, type: 'dispense', delta: -p.take, reason, refType: 'dispense', refId: ref });
+      for (const p of plan) await post(tx, { batchId: p.batch_id, locationId: p.location_id, type: 'dispense', delta: -p.take, reason: med.rx_class !== 'otc' ? `${reason} · وصفة ${b.prescription!.rxNumber}` : reason, refType: 'dispense', refId: ref });
+      if (med.rx_class !== 'otc') await tx.insertInto('dispense_prescriptions').values({ institution_id: req.auth!.institutionId, branch_id: b.branchId, medicine_id: b.medicineId, dispense_ref: ref,
+        rx_class: med.rx_class, rx_number: b.prescription!.rxNumber, prescriber: b.prescription!.prescriber, issuer: b.prescription!.issuer, rx_date: b.prescription!.rxDate ?? null,
+        patient_ref: b.prescription!.patientRef, qty: b.qty, dispensed_by: req.auth!.userId }).execute();
       await audit(tx, { institutionId: req.auth!.institutionId, actorId: req.auth!.userId, action: overridden ? 'dispense_fefo_override' : 'dispense',
         entityType: 'medicine', entityId: b.medicineId, after: { ...b, plan }, ip: req.ip });
       return { reference: ref, allocations: plan.map((p) => ({ batchNo: p.batch_no, qty: p.take })), fefoOverride: overridden };

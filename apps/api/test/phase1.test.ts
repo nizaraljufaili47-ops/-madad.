@@ -24,9 +24,9 @@ afterAll(async () => { await app.close(); await pool.end(); });
 
 describe('الكتالوج', () => {
   it('إضافة دواء جديد', async () => {
-    const r = await call(S.mgr, 'POST', '/api/medicines', { code: `T-${tag}`, nameAr: 'دواء اختبار', dosageForm: 'أقراص', unit: 'علبة', barcode: `TB${tag}` });
+    const r = await call(S.mgr, 'POST', '/api/medicines', { code: `T-${tag}`, nameAr: 'دواء اختبار', dosageForm: 'أقراص', unit: 'علبة', barcode: `TB${tag}`, rxClass: 'otc' });
     expect(r.statusCode).toBe(200); S.med = r.json().id;
-    const c = await call(S.mgr, 'POST', '/api/medicines', { code: `TC-${tag}`, nameAr: 'دواء مبرد اختبار', dosageForm: 'حقن', unit: 'فيال', storageRequirement: 'fridge' });
+    const c = await call(S.mgr, 'POST', '/api/medicines', { code: `TC-${tag}`, nameAr: 'دواء مبرد اختبار', dosageForm: 'حقن', unit: 'فيال', storageRequirement: 'fridge', rxClass: 'otc' });
     S.coldMed = c.json().id;
   });
   it('رفض رمز مكرر', async () => {

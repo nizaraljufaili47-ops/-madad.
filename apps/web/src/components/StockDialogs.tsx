@@ -1,3 +1,4 @@
+import { RX_CLASS } from '../lib/labels';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, newKey, qs } from '../lib/api';
@@ -71,7 +72,12 @@ export function DispenseDialog({ open, onClose, medicine }: { open: boolean; onC
   const [qty, setQty] = useState(''); const [note, setNote] = useState('');
   const [override, setOverride] = useState(false); const [batchId, setBatchId] = useState(''); const [reason, setReason] = useState('');
   const [key, setKey] = useState(newKey()); const [result, setResult] = useState<any>(null);
-  useEffect(() => { if (open) { setMed(medicine ?? null); setQty(''); setNote(''); setOverride(false); setBatchId(''); setReason(''); setResult(null); setKey(newKey()); } }, [open]); // eslint-disable-line
+  const blankRx = { rxNumber: '', prescriber: '', issuer: '', rxDate: '', patientRef: '' }; const [rx, setRx] = useState(blankRx);
+  useEffect(() => { if (open) { setMed(medicine ?? null); setQty(''); setNote(''); setOverride(false); setBatchId(''); setReason(''); setResult(null); setKey(newKey()); setRx(blankRx); } }, [open]); // eslint-disable-line
+  // التصنيف قد لا يكون في الكائن المختار (مثلاً من صفحة الدواء): نجلبه عند الحاجة
+  const medInfo = useQuery({ queryKey: ['med-rx', med?.id], enabled: !!med && !med.rx_class, queryFn: () => api<any>(`/api/medicines/${med!.id}`) });
+  const rxClass = med?.rx_class ?? medInfo.data?.medicine?.rx_class ?? 'prescription';
+  const needsRx = !!med && rxClass !== 'otc';
   const fefo = useQuery({ queryKey: ['fefo', med?.id, branch], enabled: !!med && !!branch,
     queryFn: () => api<{ items: { batch_id: string; batch_no: string; exp_date: string; qty_available: string; location_name: string }[] }>(`/api/stock/fefo${qs({ medicineId: med!.id, branchId: branch })}`) });
   const rows = fefo.data?.items ?? [];
@@ -80,8 +86,9 @@ export function DispenseDialog({ open, onClose, medicine }: { open: boolean; onC
     for (const r of rows) { if (left <= 0) break; const t = Math.min(left, Number(r.qty_available)); out.push({ batch_no: r.batch_no, take: t }); left -= t; } return out; }, [rows, qty]);
   const m = useMutation({
     mutationFn: () => api<any>('/api/stock/dispense', { method: 'POST', idempotencyKey: key, body: { medicineId: med!.id, branchId: branch, qty: Number(qty), note: note || null,
-      batchId: override ? batchId : null, overrideReason: override ? reason : null } }),
-    onSuccess: (r) => { setResult(r); toast('ok', `تم صرف ${fmtQty(qty)} ${med!.unit} من ${med!.name_ar}`); inval(); },
+      batchId: override ? batchId : null, overrideReason: override ? reason : null,
+      prescription: needsRx ? { rxNumber: rx.rxNumber.trim(), prescriber: rx.prescriber.trim(), issuer: rx.issuer || null, rxDate: rx.rxDate || null, patientRef: rx.patientRef || null } : null } }),
+    onSuccess: (r) => { setResult(r); toast('ok', `تم صرف ${fmtQty(qty)} ${med!.unit} من ${med!.name_ar}`); inval(); setRx(blankRx); },
   });
   return <Modal open={open} onClose={onClose} title="صرف دواء">
     {result ? <div className="space-y-4">
@@ -110,10 +117,20 @@ export function DispenseDialog({ open, onClose, medicine }: { open: boolean; onC
               <span className="text-xs text-slate">{fmtQty(r.qty_available)} · {r.location_name}{!override && take ? <b className="text-mint-700"> ← {fmtQty(take)}</b> : ''}</span></li>; })}</ul></div>)}
       {med && rows.length > 1 && can('inventory.fefo_override') && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={override} onChange={(e) => setOverride(e.target.checked)} />صرف من دفعة محددة (تجاوز FEFO بسبب موثق)</label>}
       {override && <Field label="سبب التجاوز" required><input className="md-input" value={reason} onChange={(e) => setReason(e.target.value)} minLength={5} required /></Field>}
+      {med && <div className={`rounded-[12px] border px-3 py-2.5 text-sm ${rxClass === 'otc' ? 'border-mint-200 bg-mint-50/60' : rxClass === 'controlled' ? 'border-red-200 bg-red-50/60' : 'border-ink-100 bg-ink-50/50'}`}>
+        <div className="flex items-center gap-2"><Badge tone={RX_CLASS[rxClass][1]}>{RX_CLASS[rxClass][0]}</Badge>
+          <span className="text-slate">{rxClass === 'otc' ? 'يُصرف بدون وصفة طبية' : rxClass === 'controlled' ? 'يتطلب وصفة ومرجع المريض، ويُسجل في سجل الأدوية المراقبة' : 'لا يُصرف إلا بوصفة طبية'}</span></div>
+        {needsRx && <div className="grid sm:grid-cols-2 gap-3 mt-3">
+          <Field label="رقم الوصفة" required><input className="md-input" dir="ltr" value={rx.rxNumber} onChange={(e) => setRx({ ...rx, rxNumber: e.target.value })} maxLength={60} required /></Field>
+          <Field label="الطبيب الواصف" required><input className="md-input" value={rx.prescriber} onChange={(e) => setRx({ ...rx, prescriber: e.target.value })} maxLength={120} required /></Field>
+          <Field label="جهة الوصفة"><input className="md-input" value={rx.issuer} onChange={(e) => setRx({ ...rx, issuer: e.target.value })} placeholder="مستشفى / مركز صحي / عيادة" maxLength={150} /></Field>
+          <Field label="تاريخ الوصفة"><input type="date" className="md-input" max={new Date().toISOString().slice(0, 10)} value={rx.rxDate} onChange={(e) => setRx({ ...rx, rxDate: e.target.value })} /></Field>
+          <Field label="مرجع المريض" required={rxClass === 'controlled'} hint={rxClass === 'controlled' ? 'الرقم المدني أو رقم الملف' : 'اختياري'}><input className="md-input" dir="ltr" value={rx.patientRef} onChange={(e) => setRx({ ...rx, patientRef: e.target.value })} maxLength={80} required={rxClass === 'controlled'} /></Field>
+        </div>}</div>}
       <Field label="ملاحظة"><input className="md-input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="مثال: قسم الطوارئ" maxLength={300} /></Field>
       <FormError message={m.error ? errMsg(m.error) : null} />
       <div className="flex gap-2 justify-end"><button type="button" className="md-btn-secondary" onClick={onClose}>إلغاء</button>
-        <button className="md-btn-confirm" disabled={!med || !qty || m.isPending || (override && !batchId)}>{m.isPending && <Spinner />}تأكيد الصرف</button></div>
+        <button className="md-btn-confirm" disabled={!med || !qty || m.isPending || (override && !batchId) || (needsRx && (!rx.rxNumber.trim() || rx.prescriber.trim().length < 2 || (rxClass === 'controlled' && !rx.patientRef.trim())))}>{m.isPending && <Spinner />}تأكيد الصرف</button></div>
     </form>}
   </Modal>;
 }
@@ -145,10 +162,10 @@ export function AdjustDialog({ open, onClose, batch, unit }: { open: boolean; on
 export function MedicineDialog({ open, onClose, initial, onSaved }: { open: boolean; onClose: () => void; initial?: any; onSaved?: (id: string) => void }) {
   const toast = useToast(); const inval = useInvalidate();
   const cats = useQuery({ queryKey: ['categories'], enabled: open, queryFn: () => api<{ items: { id: string; name_ar: string }[] }>('/api/categories') });
-  const blank = { code: '', nameAr: '', nameEn: '', genericName: '', categoryId: '', dosageForm: '', strength: '', unit: '', storageRequirement: 'room', isControlled: false, defaultUnitPrice: '', barcode: '' };
+  const blank = { code: '', nameAr: '', nameEn: '', genericName: '', categoryId: '', dosageForm: '', strength: '', unit: '', storageRequirement: 'room', isControlled: false, rxClass: 'prescription', defaultUnitPrice: '', barcode: '' };
   const [f, setF] = useState<any>(blank);
   useEffect(() => { if (open) setF(initial ? { code: initial.code, nameAr: initial.name_ar, nameEn: initial.name_en ?? '', genericName: initial.generic_name ?? '', categoryId: initial.category_id ?? '',
-    dosageForm: initial.dosage_form, strength: initial.strength ?? '', unit: initial.unit, storageRequirement: initial.storage_requirement, isControlled: initial.is_controlled,
+    dosageForm: initial.dosage_form, strength: initial.strength ?? '', unit: initial.unit, storageRequirement: initial.storage_requirement, isControlled: initial.is_controlled, rxClass: initial.rx_class ?? (initial.is_controlled ? 'controlled' : 'prescription'),
     defaultUnitPrice: initial.default_unit_price ?? '', barcode: '' } : blank); }, [open]); // eslint-disable-line
   const [newCat, setNewCat] = useState('');
   const m = useMutation({
@@ -181,7 +198,8 @@ export function MedicineDialog({ open, onClose, initial, onSaved }: { open: bool
         <Field label="سعر الوحدة الافتراضي (ر.ع)"><input className="md-input" type="number" min="0" step="0.001" value={f.defaultUnitPrice} onChange={set('defaultUnitPrice')} /></Field>
         {!initial && <Field label="الباركود"><input className="md-input" dir="ltr" value={f.barcode} onChange={set('barcode')} placeholder="امسح أو اكتب" /></Field>}
       </div>
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.isControlled} onChange={set('isControlled')} />دواء مراقب (مخدر أو مؤثر عقلي)</label>
+      <Field label="تصنيف الصرف" required hint="يحدد ما إذا كان الصرف يتطلب وصفة طبية"><select className="md-input" value={f.rxClass} onChange={(e) => setF({ ...f, rxClass: e.target.value, isControlled: e.target.value === 'controlled' })}>
+        <option value="prescription">بوصفة طبية</option><option value="otc">بدون وصفة (OTC)</option><option value="controlled">مراقب (مخدر أو مؤثر عقلي) — وصفة خاصة</option></select></Field>
       <FormError message={m.error ? errMsg(m.error) : null} />
       <div className="flex gap-2 justify-end"><button type="button" className="md-btn-secondary" onClick={onClose}>إلغاء</button>
         <button className="md-btn-primary" disabled={m.isPending}>{m.isPending && <Spinner />}حفظ</button></div>

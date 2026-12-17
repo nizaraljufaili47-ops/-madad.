@@ -99,9 +99,9 @@ describe('الموافقات والإعدادات والتدقيق', () => {
 });
 
 describe('مركز التقارير', () => {
-  it('18 تقريراً تعمل بالصيغ الثلاث', async () => {
+  it('19 تقريراً تعمل بالصيغ الثلاث', async () => {
     const cat = (await call(S.adm, 'GET', '/api/reports/catalog')).json().items;
-    expect(cat.length).toBe(18);
+    expect(cat.length).toBe(19);
     for (const r of cat) {
       const j = await call(S.adm, 'GET', `/api/reports/center/${r.key}?from=2025-01-01`);
       expect(j.statusCode, r.key).toBe(200); expect(Array.isArray(j.json().rows)).toBe(true);

@@ -7,6 +7,8 @@ const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed
 const ri = (a: number, b: number) => Math.floor(a + rnd() * (b - a + 1));
 const day = (offset: number) => new Date(Date.now() + offset * 86400_000).toISOString().slice(0, 10);
 
+// تصنيف مبدئي للعرض التجريبي (يطابق الترحيل 010)؛ يراجعه الصيدلي المسؤول
+const OTC_CODES = ['PAR500', 'IBU400', 'LOR10', 'CET5S', 'ORS', 'DICGEL', 'FES200', 'ASP81', 'HYD1C', 'LAC'];
 type Med = [code: string, name: string, en: string, generic: string, cat: string, form: string, strength: string, unit: string, storage: string, cost: number, daily: number, controlled?: boolean];
 const MEDS: Med[] = [
   ['PAR500', 'باراسيتامول 500 ملغ', 'Paracetamol 500 mg', 'Paracetamol', 'مسكنات وخافضات حرارة', 'أقراص', '500 mg', 'علبة', 'room', 0.35, 14],
@@ -70,8 +72,9 @@ export async function seedPhase1(c: pg.Client) {
     const medIds: { id: string; m: Med }[] = [];
     for (const m of meds) {
       if (!cats.has(m[4])) cats.set(m[4], (await c.query('INSERT INTO midad.categories(institution_id,name_ar) VALUES($1,$2) RETURNING id', [inst.id, m[4]])).rows[0].id);
-      const id = (await c.query(`INSERT INTO midad.medicines(institution_id,code,name_ar,name_en,generic_name,category_id,dosage_form,strength,unit,storage_requirement,is_controlled,default_unit_price)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`, [inst.id, m[0], m[1], m[2], m[3], cats.get(m[4]), m[5], m[6], m[7], m[8], !!m[11], m[9]])).rows[0].id;
+      const id = (await c.query(`INSERT INTO midad.medicines(institution_id,code,name_ar,name_en,generic_name,category_id,dosage_form,strength,unit,storage_requirement,is_controlled,default_unit_price,rx_class)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`, [inst.id, m[0], m[1], m[2], m[3], cats.get(m[4]), m[5], m[6], m[7], m[8], !!m[11], m[9],
+          m[11] ? 'controlled' : OTC_CODES.includes(m[0]) ? 'otc' : 'prescription'])).rows[0].id;
       await c.query(`INSERT INTO midad.medicine_barcodes(institution_id,medicine_id,barcode,gtin,symbology) VALUES($1,$2,$3,$4,'ean13')`,
         [inst.id, id, `62${String(9000000000 + medIds.length * 7919).slice(-10)}${medIds.length % 10}`, null]);
       medIds.push({ id, m });

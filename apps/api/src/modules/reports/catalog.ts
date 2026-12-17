@@ -1,4 +1,4 @@
-// مركز التقارير: 18 تقريراً كما في القسم «سابعاً». كل تقرير يُعرض على الشاشة ويُطبع (PDF عبر الطباعة) ويُصدّر Excel وCSV.
+// مركز التقارير: 19 تقريراً كما في القسم «سابعاً». كل تقرير يُعرض على الشاشة ويُطبع (PDF عبر الطباعة) ويُصدّر Excel وCSV.
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Transaction } from 'kysely';
 import { z } from 'zod';
@@ -142,6 +142,13 @@ export const REPORTS: Def[] = [
         to_char(h.accepted_at,'YYYY-MM-DD HH24:MI') accepted_at
       FROM midad.shift_handovers h JOIN midad.branches br ON br.id = h.branch_id JOIN midad.users u ON u.id = h.handed_by LEFT JOIN midad.users r ON r.id = h.received_by
       WHERE h.shift_end::date BETWEEN ${c.from}::date AND ${c.to}::date AND ${inScope('h.branch_id', c.scope)} ORDER BY h.shift_end DESC`), 'status', { draft: 'مسودة', submitted: 'بانتظار الاستلام', acknowledged: 'تم الاطلاع', accepted: 'مستلمة' }) },
+  { key: 'prescriptions', group: 'السلامة', title: 'الصرف بوصفة طبية', desc: 'كل صرف لدواء بوصفة أو مراقب: رقم الوصفة والطبيب والمريض والصيدلي', perms: ['reports.view'], period: true,
+    cols: [{ key: 'at', header: 'الوقت', width: 17 }, { key: 'name_ar', header: 'الدواء', width: 28 }, { key: 'rx_class', header: 'النوع', width: 10 }, { key: 'qty', header: 'الكمية', width: 9 }, { key: 'rx_number', header: 'رقم الوصفة', width: 15 },
+      { key: 'prescriber', header: 'الطبيب الواصف', width: 20 }, { key: 'issuer', header: 'الجهة', width: 20 }, { key: 'rx_date', header: 'تاريخ الوصفة', width: 12 }, { key: 'patient_ref', header: 'مرجع المريض', width: 14 },
+      { key: 'branch', header: 'الفرع', width: 18 }, { key: 'pharmacist', header: 'الصيدلي', width: 18 }],
+    run: async (tx, c) => map(await rows(tx, sql`SELECT to_char(p.created_at, 'YYYY-MM-DD HH24:MI') at, m.name_ar, p.rx_class, p.qty, p.rx_number, p.prescriber, p.issuer, p.rx_date::text rx_date, p.patient_ref, b.name_ar branch, u.full_name_ar pharmacist
+      FROM midad.dispense_prescriptions p JOIN midad.medicines m ON m.id = p.medicine_id JOIN midad.branches b ON b.id = p.branch_id JOIN midad.users u ON u.id = p.dispensed_by
+      WHERE p.created_at::date BETWEEN ${c.from}::date AND ${c.to}::date AND ${inScope('p.branch_id', c.scope)} ORDER BY p.created_at DESC`), 'rx_class', { prescription: 'بوصفة', controlled: 'مراقب' }) },
   { key: 'forecast', group: 'التحليلات', title: 'التنبؤ بالطلب', desc: 'آخر تشغيل للتنبؤ: المتوقع للأشهر الثلاثة مع فترة الثقة والطريقة', perms: ['reports.view', 'forecast.view'], period: false,
     cols: [{ key: 'name_ar', header: 'الدواء', width: 28 }, { key: 'branch', header: 'الفرع', width: 20 }, { key: 'month', header: 'الشهر', width: 10 }, { key: 'yhat', header: 'المتوقع', width: 10 }, { key: 'lower', header: 'الحد الأدنى 90%', width: 13 },
       { key: 'upper', header: 'الحد الأعلى 90%', width: 13 }, { key: 'method', header: 'الطريقة', width: 22 }, { key: 'sufficiency', header: 'كفاية البيانات', width: 13 }, { key: 'run_at', header: 'تاريخ النموذج', width: 16 }],

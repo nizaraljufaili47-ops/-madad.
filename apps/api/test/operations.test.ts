@@ -24,7 +24,7 @@ beforeAll(async () => {
   expect(S.b1).not.toBe(S.b2); expect(branches.length).toBeGreaterThan(1);
   const l1 = (await call(S.mgr, 'GET', `/api/org/locations?branchId=${S.b1}`)).json().items; S.shelf1 = l1.find((l: any) => l.kind === 'shelf').id;
   const l2 = (await call(S.br, 'GET', `/api/org/locations?branchId=${S.b2}`)).json().items; S.shelf2 = l2.find((l: any) => l.kind === 'shelf').id;
-  S.med = (await call(S.mgr, 'POST', '/api/medicines', { code: `O-${tag}`, nameAr: 'دواء عمليات اختبار', dosageForm: 'أقراص', unit: 'علبة' })).json().id;
+  S.med = (await call(S.mgr, 'POST', '/api/medicines', { code: `O-${tag}`, nameAr: 'دواء عمليات اختبار', dosageForm: 'أقراص', unit: 'علبة', rxClass: 'otc' })).json().id;
   S.batch = (await call(S.mgr, 'POST', '/api/stock/receive', { medicineId: S.med, branchId: S.b1, locationId: S.shelf1, batchNo: `OB${tag}`, expDate: day(300), qty: 100, unitCost: 1 })).json().batchId;
 });
 afterAll(async () => { await app.close(); await pool.end(); });

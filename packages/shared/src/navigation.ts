@@ -5,6 +5,7 @@ export const NAV: NavItem[] = [
   { key: 'dashboard', label: 'لوحة التحكم', path: '/', icon: 'home', permission: 'dashboard.view', phase: 1 },
   { key: 'inventory', label: 'المخزون الدوائي', path: '/inventory', icon: 'inventory', permission: 'inventory.view', phase: 1 },
   { key: 'movements', label: 'حركة الأدوية والجرد', path: '/movements', icon: 'movements', permission: 'inventory.view', phase: 1 },
+  { key: 'prescriptions', label: 'الوصفات الطبية', path: '/prescriptions', icon: 'prescription', permission: 'inventory.view', phase: 1 },
   { key: 'expiry', label: 'متابعة الصلاحية', path: '/expiry', icon: 'expiry', permission: 'expiry.view', phase: 1 },
   { key: 'barcode', label: 'إدارة الباركود', path: '/barcode', icon: 'barcode', permission: 'barcode.use', phase: 1 },
   { key: 'disposal', label: 'تقارير التخلص', path: '/disposal', icon: 'disposal', permission: ['disposal.create', 'disposal.review', 'disposal.approve', 'disposal.refer', 'disposal.receive', 'disposal.view_all'], phase: 2 },
