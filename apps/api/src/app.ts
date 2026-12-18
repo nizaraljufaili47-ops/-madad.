@@ -24,6 +24,8 @@ import { forecastRoutes } from './modules/forecast/routes.js';
 import { assistantRoutes } from './modules/assistant/routes.js';
 import { adminRoutes } from './modules/admin/routes.js';
 import { reportCenterRoutes } from './modules/reports/catalog.js';
+import { excelRoutes } from './modules/reports/excel.js';
+import { shelfRoutes } from './modules/shelves/routes.js';
 import { db, sql } from './db.js';
 
 export async function buildApp() {
@@ -68,6 +70,6 @@ export async function buildApp() {
   });
   await app.register(authRoutes);
   await app.register(orgRoutes);
-  for (const r of [catalogRoutes, inventoryRoutes, countRoutes, storageRoutes, barcodeRoutes, dashboardRoutes, reportRoutes, disposalRoutes, attachmentRoutes, notificationRoutes, transferRoutes, procurementRoutes, recallRoutes, shiftRoutes, forecastRoutes, assistantRoutes, adminRoutes, reportCenterRoutes]) await app.register(r);
+  for (const r of [catalogRoutes, inventoryRoutes, countRoutes, storageRoutes, barcodeRoutes, dashboardRoutes, reportRoutes, disposalRoutes, attachmentRoutes, notificationRoutes, transferRoutes, procurementRoutes, recallRoutes, shiftRoutes, forecastRoutes, assistantRoutes, adminRoutes, reportCenterRoutes, excelRoutes, shelfRoutes]) await app.register(r);
   return app;
 }

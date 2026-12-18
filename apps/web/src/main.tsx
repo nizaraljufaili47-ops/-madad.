@@ -1,4 +1,4 @@
-import { StrictMode } from 'react';
+import { StrictMode, Suspense, lazy } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -28,6 +28,7 @@ import { PrescriptionsPage } from './pages/Prescriptions';
 import { AssistantPage } from './pages/Assistant';
 import { ChangePassword, OrgPage, SettingsPage, UsersPage } from './pages/Admin';
 import { Logo } from './components/Logo';
+const Pharmacy3DPage = lazy(() => import('./pages/Pharmacy3D').then((m) => ({ default: m.Pharmacy3DPage })));
 
 const qc = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false, retry: 1 } } });
 
@@ -51,6 +52,7 @@ createRoot(document.getElementById('root')!).render(
               <Route path="/" element={<Dashboard />} />
               <Route path="/inventory" element={<Inventory />} />
               <Route path="/inventory/:id" element={<MedicineDetail />} />
+              <Route path="/pharmacy-3d" element={<Suspense fallback={<Loading />}><Pharmacy3DPage /></Suspense>} />
               <Route path="/movements" element={<Movements />} />
               <Route path="/movements/counts/:id" element={<CountSheet />} />
               <Route path="/expiry" element={<Expiry />} />

@@ -6,6 +6,8 @@ import { NAV, RELEASED_PHASE, canSee } from '@madad/shared';
 import { useAuth } from '../app/auth';
 import { Logo } from '../components/Logo';
 import { Icon } from '../components/Icon';
+import { AssistantWidget } from '../components/AssistantWidget';
+
 
 export function AppLayout() {
   const { user, logout, switchInstitution } = useAuth();
@@ -75,6 +77,7 @@ export function AppLayout() {
           </div>
         </header>
         <main className="px-4 lg:px-8 py-6"><Outlet /></main>
+        {user!.permissions.includes('assistant.use') && <AssistantWidget />}
       </div>
     </div>
   );

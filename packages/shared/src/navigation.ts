@@ -4,6 +4,7 @@ export interface NavItem { key: string; label: string; path: string; icon: strin
 export const NAV: NavItem[] = [
   { key: 'dashboard', label: 'لوحة التحكم', path: '/', icon: 'home', permission: 'dashboard.view', phase: 1 },
   { key: 'inventory', label: 'المخزون الدوائي', path: '/inventory', icon: 'inventory', permission: 'inventory.view', phase: 1 },
+  { key: 'pharmacy3d', label: 'الصيدلية ثلاثية الأبعاد', path: '/pharmacy-3d', icon: 'cube', permission: 'inventory.view', phase: 1 },
   { key: 'movements', label: 'حركة الأدوية والجرد', path: '/movements', icon: 'movements', permission: 'inventory.view', phase: 1 },
   { key: 'prescriptions', label: 'الوصفات الطبية', path: '/prescriptions', icon: 'prescription', permission: 'inventory.view', phase: 1 },
   { key: 'expiry', label: 'متابعة الصلاحية', path: '/expiry', icon: 'expiry', permission: 'expiry.view', phase: 1 },

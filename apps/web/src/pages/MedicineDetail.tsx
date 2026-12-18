@@ -2,7 +2,7 @@ import { RX_CLASS } from '../lib/labels';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, PackagePlus, PackageMinus, Pencil, ShieldAlert, ShieldCheck, Barcode } from 'lucide-react';
+import { ArrowRight, PackagePlus, PackageMinus, Pencil, ShieldAlert, ShieldCheck, Barcode, MapPin, Box } from 'lucide-react';
 import { useAuth } from '../app/auth';
 import { Badge, Field, FormError, Modal, PageHeader, Spinner, Table, expiryTone, statusBadge, useApi, useBranches, useToast } from '../components/ui';
 import { ErrorState, Loading } from '../components/States';
@@ -17,6 +17,8 @@ export function MedicineDetail() {
   const [statusDlg, setStatusDlg] = useState<{ batch: any; action: 'quarantine' | 'release' } | null>(null); const [reason, setReason] = useState('');
   const [minDlg, setMinDlg] = useState(false); const [minF, setMinF] = useState({ branchId: '', minQty: '', maxQty: '', leadTimeDays: '' });
   const [bcDlg, setBcDlg] = useState(false); const [bc, setBc] = useState('');
+  const [shDlg, setShDlg] = useState(false); const [shF, setShF] = useState({ branchId: '', shelfNo: '', level: '', slot: '', locationId: '', note: '' });
+  const locs = useApi<any>(['shelf-locs', shF.branchId], shDlg && shF.branchId ? `/api/org/locations?branchId=${shF.branchId}` : null);
   const branches = useBranches();
   const status = useMutation({ mutationFn: () => api(`/api/batches/${statusDlg!.batch.batch_id}/status`, { method: 'POST', body: { action: statusDlg!.action, reason } }),
     onSuccess: () => { toast('ok', statusDlg!.action === 'quarantine' ? 'تم عزل الدفعة ومنع صرفها' : 'تم فك العزل'); setStatusDlg(null); setReason(''); qc.invalidateQueries(); } });
@@ -25,9 +27,15 @@ export function MedicineDetail() {
     onSuccess: () => { toast('ok', 'تم حفظ حدود المخزون'); setMinDlg(false); qc.invalidateQueries(); } });
   const link = useMutation({ mutationFn: () => api(`/api/barcode/link`, { method: 'POST', body: { medicineId: id, barcode: bc } }),
     onSuccess: () => { toast('ok', 'تم ربط الباركود'); setBcDlg(false); setBc(''); qc.invalidateQueries(); } });
+  const shelf = useMutation({ mutationFn: () => api(`/api/medicines/${id}/shelf`, { method: 'PUT', body: { branchId: shF.branchId, shelfNo: shF.shelfNo, level: Number(shF.level), slot: Number(shF.slot), locationId: shF.locationId || null, note: shF.note || null } }),
+    onSuccess: (r: any) => { toast('ok', `تم حفظ المكان: ${r.label}`); setShDlg(false); qc.invalidateQueries(); } });
+  const unshelf = useMutation({ mutationFn: (branchId: string) => api(`/api/medicines/${id}/shelf?branchId=${branchId}`, { method: 'DELETE' }),
+    onSuccess: () => { toast('ok', 'أُزيل المكان'); setShDlg(false); qc.invalidateQueries(); } });
   if (q.isLoading) return <Loading />;
   if (q.error) return <ErrorState message={(q.error as Error).message} onRetry={() => q.refetch()} />;
-  const { medicine: m, batches, movements, barcodes, settings: st } = q.data;
+  const { medicine: m, batches, movements, barcodes, settings: st, shelves = [] } = q.data;
+  const editShelf = (x?: any) => { const b = x?.branch_id ?? shelves[0]?.branch_id ?? st[0]?.branch_id ?? branches.data?.items[0]?.id ?? ''; const cur = shelves.find((y: any) => y.branch_id === b);
+    setShF({ branchId: b, shelfNo: cur?.shelf_no ?? '', level: cur?.level ? String(cur.level) : '', slot: cur?.slot ? String(cur.slot) : '', locationId: cur?.location_id ?? '', note: cur?.note ?? '' }); shelf.reset(); setShDlg(true); };
   const opt = { id: m.id, code: m.code, name_ar: m.name_ar, unit: m.unit, strength: m.strength, dosage_form: m.dosage_form, storage_requirement: m.storage_requirement };
   const total = batches.reduce((s: number, b: any) => s + Number(b.qty_on_hand), 0);
   const usable = batches.filter((b: any) => b.status === 'active' && b.days_left >= 0).reduce((s: number, b: any) => s + Number(b.qty_on_hand) - Number(b.qty_reserved), 0);
@@ -51,6 +59,18 @@ export function MedicineDetail() {
         {can('barcode.manage') && <button className="text-ink-500 text-xs hover:underline" onClick={() => setBcDlg(true)}>ربط باركود</button>}</div>
         {barcodes.length ? barcodes.map((b: any) => <div key={b.id} dir="ltr" className="text-right font-mono text-xs">{b.barcode}</div>) : <span className="text-slate">لا يوجد</span>}</div>
     </div>
+    <section className="md-card p-4" aria-labelledby="shelf-h">
+      <div className="flex flex-wrap items-center gap-2 mb-3"><MapPin size={18} className="text-mint-600" /><h3 id="shelf-h" className="font-display font-semibold">مكان الرف</h3>
+        <div className="flex-1" />
+        {shelves.length > 0 && <Link to={`/pharmacy-3d?medicine=${m.id}`} className="md-btn-secondary min-h-9 text-sm"><Box size={16} />أظهره في المجسم</Link>}
+        {can('inventory.manage_catalog') && <button className="md-btn-secondary min-h-9 text-sm" onClick={() => editShelf()}><Pencil size={15} />{shelves.length ? 'تعديل المكان' : 'تحديد المكان'}</button>}</div>
+      {shelves.length ? <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">{shelves.map((x: any) => <div key={x.branch_id} className="rounded-[14px] border border-line bg-sand/40 px-3 py-2.5 text-sm">
+        <div className="text-xs text-slate">{x.branch_name}{x.location_name ? ` · ${x.location_name}` : ''}</div>
+        <div className="flex items-center gap-2 mt-1 flex-wrap"><span className="rounded-full bg-ink-800 text-white px-2.5 text-xs leading-6 font-semibold">رف {x.shelf_no}</span><span>المستوى <b>{x.level}</b></span><span>الخانة <b>{x.slot}</b></span>
+          {can('inventory.manage_catalog') && <button className="text-ink-500 text-xs hover:underline mr-auto" onClick={() => editShelf(x)}>تعديل</button>}</div>
+        {x.note && <div className="text-xs text-slate mt-1">{x.note}</div>}</div>)}</div>
+        : <p className="text-sm text-slate">لم يُحدَّد مكان هذا الدواء على الرفوف بعد.</p>}
+    </section>
     <section><h3 className="font-display font-semibold mb-2">الدفعات الحالية</h3>
       <Table head={['التشغيلة', 'الانتهاء', 'الفرع والموقع', 'الكمية', 'تكلفة الوحدة', 'المورد', 'الحالة', '']}
         empty={!batches.length && <p className="p-6 text-center text-sm text-slate">لا يوجد رصيد حالياً. سجّل استلاماً لإضافة دفعة.</p>}>
@@ -101,6 +121,23 @@ export function MedicineDetail() {
         <FormError message={settings.error ? (settings.error as ApiError).message : null} />
         <div className="flex gap-2 justify-end"><button type="button" className="md-btn-secondary" onClick={() => setMinDlg(false)}>إلغاء</button>
           <button className="md-btn-primary" disabled={settings.isPending}>حفظ</button></div></form></Modal>
+    <Modal open={shDlg} onClose={() => setShDlg(false)} title="مكان الدواء على الرف">
+      <form onSubmit={(e) => { e.preventDefault(); shelf.mutate(); }} className="space-y-4">
+        <Field label="الفرع" required><select className="md-input w-full" value={shF.branchId} onChange={(e) => { const b = e.target.value; const cur = shelves.find((y: any) => y.branch_id === b);
+          setShF({ branchId: b, shelfNo: cur?.shelf_no ?? '', level: cur?.level ? String(cur.level) : '', slot: cur?.slot ? String(cur.slot) : '', locationId: cur?.location_id ?? '', note: cur?.note ?? '' }); }}>
+          {(branches.data?.items ?? []).map((b: any) => <option key={b.id} value={b.id}>{b.name_ar}</option>)}</select></Field>
+        <div className="grid grid-cols-3 gap-3">
+          <Field label="رقم الرف" required hint="مثل A أو F1"><input className="md-input w-full uppercase" dir="ltr" value={shF.shelfNo} maxLength={12} pattern="[A-Za-z0-9][A-Za-z0-9-]*" required onChange={(e) => setShF({ ...shF, shelfNo: e.target.value.toUpperCase() })} /></Field>
+          <Field label="المستوى" required hint="1 = الأسفل"><input type="number" min={1} max={12} required className="md-input w-full" value={shF.level} onChange={(e) => setShF({ ...shF, level: e.target.value })} /></Field>
+          <Field label="الخانة" required hint="من اليمين"><input type="number" min={1} max={40} required className="md-input w-full" value={shF.slot} onChange={(e) => setShF({ ...shF, slot: e.target.value })} /></Field></div>
+        <Field label="موقع التخزين"><select className="md-input w-full" value={shF.locationId} onChange={(e) => setShF({ ...shF, locationId: e.target.value })}>
+          <option value="">—</option>{(locs.data?.items ?? []).map((l: any) => <option key={l.id} value={l.id}>{l.name_ar}</option>)}</select></Field>
+        <Field label="ملاحظة"><input className="md-input w-full" maxLength={120} value={shF.note} onChange={(e) => setShF({ ...shF, note: e.target.value })} placeholder="مثلاً: خلف العلب الكبيرة" /></Field>
+        <FormError message={shelf.error ? (shelf.error as ApiError).message : unshelf.error ? (unshelf.error as ApiError).message : null} />
+        <div className="flex gap-2 justify-end">
+          {shelves.some((y: any) => y.branch_id === shF.branchId) && <button type="button" className="md-btn-secondary text-red-700 ml-auto" disabled={unshelf.isPending} onClick={() => unshelf.mutate(shF.branchId)}>إزالة المكان</button>}
+          <button type="button" className="md-btn-secondary" onClick={() => setShDlg(false)}>إلغاء</button>
+          <button className="md-btn-primary" disabled={shelf.isPending}>حفظ</button></div></form></Modal>
     <Modal open={bcDlg} onClose={() => setBcDlg(false)} title="ربط باركود بالدواء">
       <form onSubmit={(e) => { e.preventDefault(); link.mutate(); }} className="space-y-4">
         <Field label="الباركود" hint="امسحه بقارئ الباركود أو اكتبه"><div className="relative"><Barcode size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate" />

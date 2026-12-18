@@ -1,3 +1,4 @@
+import { MapPin } from 'lucide-react';
 import { RX_CLASS } from '../lib/labels';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -81,6 +82,8 @@ export function DispenseDialog({ open, onClose, medicine }: { open: boolean; onC
   const fefo = useQuery({ queryKey: ['fefo', med?.id, branch], enabled: !!med && !!branch,
     queryFn: () => api<{ items: { batch_id: string; batch_no: string; exp_date: string; qty_available: string; location_name: string }[] }>(`/api/stock/fefo${qs({ medicineId: med!.id, branchId: branch })}`) });
   const rows = fefo.data?.items ?? [];
+  const shelfQ = useQuery({ queryKey: ['med-shelf', med?.id], enabled: open && !!med, queryFn: () => api<{ items: any[] }>(`/api/medicines/${med!.id}/shelf`) });
+  const shelfHere = shelfQ.data?.items.find((x) => x.branch_id === branch);
   const available = rows.reduce((s, r) => s + Number(r.qty_available), 0);
   const plan = useMemo(() => { let left = Number(qty) || 0; const out: { batch_no: string; take: number }[] = [];
     for (const r of rows) { if (left <= 0) break; const t = Math.min(left, Number(r.qty_available)); out.push({ batch_no: r.batch_no, take: t }); left -= t; } return out; }, [rows, qty]);
@@ -105,6 +108,8 @@ export function DispenseDialog({ open, onClose, medicine }: { open: boolean; onC
         <Field label="الكمية" required hint={med ? `المتاح للصرف: ${fmtQty(available)} ${med.unit}` : undefined}>
           <input className="md-input" type="number" min="0.001" step="any" max={available || undefined} value={qty} onChange={(e) => setQty(e.target.value)} required /></Field>
       </div>
+      {med && shelfHere && <p className="flex items-center gap-2 rounded-[12px] bg-mint-50 text-mint-800 px-3 py-2 text-sm"><MapPin size={16} aria-hidden />
+        مكانه: <b>رف {shelfHere.shelf_no}</b> · المستوى <b>{shelfHere.level}</b> · الخانة <b>{shelfHere.slot}</b>{shelfHere.location_name ? ` (${shelfHere.location_name})` : ''}</p>}
       {med && (fefo.isLoading ? <p className="text-sm text-slate">جارٍ تحميل الدفعات…</p> : rows.length === 0
         ? <FormError message="لا يوجد رصيد صالح للصرف في هذا الفرع (قد تكون الدفعات منتهية أو معزولة)." />
         : <div className="rounded-[12px] border border-line">

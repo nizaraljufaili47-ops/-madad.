@@ -44,7 +44,7 @@ export function Inventory() {
       {can('reports.view') && <button className="md-btn-secondary min-h-9 text-sm" onClick={() => download(`/api/reports/inventory${qs({ format: 'csv', branchId: branch })}`).catch((e) => toast('err', e.message))}>CSV</button>}
     </div>
     {q.isLoading ? <Loading /> : q.error ? <ErrorState message={(q.error as Error).message} onRetry={() => q.refetch()} /> : <>
-      <Table head={['الدواء', 'التصنيف', 'المتاح للصرف', 'الحد الأدنى', 'أقرب انتهاء', 'الدفعات', 'القيمة', '']}
+      <Table head={['الدواء', 'التصنيف', 'مكان الرف', 'المتاح للصرف', 'الحد الأدنى', 'أقرب انتهاء', 'الدفعات', 'القيمة', '']}
         empty={!q.data.items.length && <Empty title="لا توجد أدوية مطابقة" hint={debounced ? 'جرّب كلمة بحث أخرى أو أزل المرشحات.' : 'أضف أول دواء أو استورد قائمة من Excel.'} />}>
         {q.data.items.map((m: any) => { const avail = Number(m.qty_available), min = Number(m.min_qty);
           const days = m.nearest_expiry ? Math.round((new Date(m.nearest_expiry).getTime() - Date.now()) / 86400_000) : null;
@@ -52,6 +52,7 @@ export function Inventory() {
             <td className="px-3 py-2.5"><Link to={`/inventory/${m.id}`} className="font-medium hover:underline">{m.name_ar}</Link>
               <div className="text-xs text-slate">{m.code} · {m.dosage_form}{m.strength ? ` · ${m.strength}` : ''}</div>{m.rx_class && m.rx_class !== 'prescription' && <span className={`inline-block mt-0.5 text-[11px] rounded-full px-2 ${m.rx_class === 'otc' ? 'bg-mint-50 text-mint-800' : 'bg-red-50 text-red-700'}`}>{m.rx_class === 'otc' ? 'بدون وصفة' : 'مراقب'}</span>}</td>
             <td className="px-3 py-2.5 text-slate whitespace-nowrap">{m.category_name ?? '—'}</td>
+            <td className="px-3 py-2.5 whitespace-nowrap">{m.shelf ? <Link to={`/pharmacy-3d?medicine=${m.id}`} title="أظهره في الصيدلية ثلاثية الأبعاد" className="inline-flex items-center rounded-full bg-sand px-2.5 text-xs leading-6 font-medium hover:bg-ink-50" dir="ltr">{m.shelf}</Link> : <span className="text-xs text-slate">—</span>}</td>
             <td className="px-3 py-2.5 whitespace-nowrap"><b className={avail === 0 ? 'text-red-700' : avail <= min ? 'text-amber-700' : ''}>{fmtQty(avail)}</b> <span className="text-xs text-slate">{m.unit}</span>
               {Number(m.qty_quarantined) > 0 && <div className="text-xs text-red-700">معزول {fmtQty(m.qty_quarantined)}</div>}
               {Number(m.qty_expired) > 0 && <div className="text-xs text-red-700">منتهٍ {fmtQty(m.qty_expired)}</div>}</td>

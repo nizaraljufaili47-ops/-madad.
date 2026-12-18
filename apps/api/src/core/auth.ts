@@ -21,7 +21,7 @@ export interface AuthState {
 }
 declare module 'fastify' { interface FastifyRequest { auth?: AuthState } }
 
-async function loadSessionUser(userId: string, institutionId: string | null) {
+export async function loadSessionUser(userId: string, institutionId: string | null) {
   const u = await db.selectFrom('users').select(['id', 'email', 'full_name_ar', 'is_platform_admin', 'is_demo', 'is_active', 'must_change_password'])
     .where('id', '=', userId).executeTakeFirst();
   if (!u || !u.is_active) return null;

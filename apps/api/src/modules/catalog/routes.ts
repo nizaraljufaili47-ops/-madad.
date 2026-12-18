@@ -105,7 +105,9 @@ export async function catalogRoutes(app: FastifyInstance) {
         sql<string>`coalesce(st.qty_on_hand,0)`.as('qty_on_hand'), sql<string>`coalesce(st.qty_available,0)`.as('qty_available'),
         sql<string>`coalesce(st.qty_quarantined,0)`.as('qty_quarantined'), sql<string>`coalesce(st.qty_expired,0)`.as('qty_expired'),
         sql<string>`coalesce(st.stock_value,0)`.as('stock_value'), 'st.nearest_expiry', sql<number>`coalesce(st.batch_count,0)`.as('batch_count'),
-        sql<string>`coalesce(mn.min_qty,0)`.as('min_qty')])
+        sql<string>`coalesce(mn.min_qty,0)`.as('min_qty'),
+        sql<string>`(SELECT ss.shelf_no || '-' || ss.level || '-' || ss.slot FROM midad.medicine_shelf_slots ss WHERE ss.medicine_id = m.id
+          AND ${branchId ? sql`ss.branch_id = ${branchId}` : scope ? sql`ss.branch_id = ANY(${scope}::uuid[])` : sql`true`} ORDER BY ss.updated_at DESC LIMIT 1)`.as('shelf')])
         .orderBy(order).limit(q.pageSize).offset((q.page - 1) * q.pageSize).execute();
       return { items, total: total.n, page: q.page, pageSize: q.pageSize, branchId };
     });
@@ -136,7 +138,10 @@ export async function catalogRoutes(app: FastifyInstance) {
       let settings = tx.selectFrom('branch_medicine_settings as s').innerJoin('branches as b', 'b.id', 's.branch_id')
         .select(['s.branch_id', 'b.name_ar as branch_name', 's.min_qty', 's.max_qty', 's.lead_time_days']).where('s.medicine_id', '=', id);
       if (scope) settings = settings.where('s.branch_id', 'in', scope);
-      return { medicine: m, batches: await bal.execute(), movements: await mv.execute(), barcodes, settings: await settings.execute() };
+      let shelves = tx.selectFrom('medicine_shelf_slots as s').innerJoin('branches as b', 'b.id', 's.branch_id').leftJoin('storage_locations as l', 'l.id', 's.location_id')
+        .select(['s.branch_id', 'b.name_ar as branch_name', 's.shelf_no', 's.level', 's.slot', 's.note', 's.location_id', 'l.name_ar as location_name']).where('s.medicine_id', '=', id).orderBy('b.name_ar');
+      if (scope) shelves = shelves.where('s.branch_id', 'in', scope);
+      return { medicine: m, batches: await bal.execute(), movements: await mv.execute(), barcodes, settings: await settings.execute(), shelves: await shelves.execute() };
     });
   });
 

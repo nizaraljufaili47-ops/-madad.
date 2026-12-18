@@ -14,7 +14,8 @@ export const norm = (s: string) => s.replace(/[ً-ٰٟـ]/g, '').replace(/[أإ�
 // الكلمات القصيرة (3 أحرف فأقل) تُطابق ككلمة كاملة لتجنب مطابقة جزء من كلمة أخرى
 const has = (t: string, words: string[]) => { const toks = t.split(' '); return words.some((w) => { const n = norm(w); return n.length <= 3 && !n.includes(' ') ? toks.includes(n) : t.includes(n); }); };
 const STOP = ['كم', 'رصيد', 'الرصيد', 'عندنا', 'لدينا', 'متوفر', 'متوفره', 'هل', 'ما', 'ماهو', 'هو', 'هي', 'من', 'في', 'على', 'عن', 'الى', 'كميه', 'الكميه', 'دواء', 'الدواء', 'توقع', 'تنبؤ', 'استهلاك',
-  'الاستهلاك', 'الشهر', 'القادم', 'الجاي', 'صرف', 'المصروف', 'اخر', 'يوم', 'شهر', 'حق', 'مال', 'تبع', 'ابي', 'اريد', 'اعرف', 'عطني', 'اعطني', 'وش', 'ايش', 'شو', 'لو', 'سمحت', 'المتاح', 'متاح', 'باقي', 'الباقي', 'تشغيله', 'دفعه', 'دفعات', 'يحتاج', 'تحتاج', 'يحتاجون', 'وصفه', 'طبيه', 'بدون', 'مراقب', 'يصرف', 'ينصرف'];
+  'الاستهلاك', 'الشهر', 'القادم', 'الجاي', 'صرف', 'المصروف', 'اخر', 'يوم', 'شهر', 'حق', 'مال', 'تبع', 'ابي', 'اريد', 'اعرف', 'عطني', 'اعطني', 'وش', 'ايش', 'شو', 'لو', 'سمحت', 'المتاح', 'متاح', 'باقي', 'الباقي', 'تشغيله', 'دفعه', 'دفعات', 'يحتاج', 'تحتاج', 'يحتاجون', 'وصفه', 'طبيه', 'بدون', 'مراقب', 'يصرف', 'ينصرف',
+  'وين', 'اين', 'مكان', 'موقع', 'رف', 'الرف', 'رقم', 'يوجد', 'موجود', 'محطوط', 'القى', 'الاقي', 'احصل', 'اجد'];
 const fmt = (n: unknown) => { const x = Number(n ?? 0); return Number.isInteger(x) ? x.toLocaleString('en-US') : x.toLocaleString('en-US', { maximumFractionDigits: 2 }); };
 const d10 = (d: unknown) => (d ? String(d instanceof Date ? d.toISOString() : d).slice(0, 10) : '');
 
@@ -28,7 +29,48 @@ async function findMedicine(tx: Transaction<any>, text: string) {
   return r[0] && Number(r[0].s) >= 0.45 ? { ...r[0], alternatives: r.slice(1).filter((x: any) => Number(x.s) >= 0.45) } : null;
 }
 
-async function answer(tx: Transaction<any>, req: FastifyRequest, message: string): Promise<Answer> {
+// شرح الصفحات: يستخدمه المساعد العائم عندما يُسأل عن الصفحة الحالية
+const PAGES: { re: RegExp; title: string; text: string; ask: string[] }[] = [
+  { re: /^\/$/, title: 'لوحة التحكم', text: 'ملخص فوري: قيمة المخزون، الأدوية القريبة من الانتهاء، النواقص، الهدر، والتقارير المفتوحة. اضغط أي بطاقة لفتح تفاصيلها.', ask: ['ما النواقص الآن؟', 'ما الأدوية التي تنتهي خلال 30 يوماً؟', 'ما مهامي المعلقة؟'] },
+  { re: /^\/inventory\/[^/]+/, title: 'بطاقة الدواء', text: 'تعرض دفعات الدواء بتواريخ انتهائها، وآخر الحركات، والباركود، وحدود المخزون، و«مكان الرف» في كل فرع (يمكن تعديله لمن يملك صلاحية إدارة الأدوية).', ask: ['كيف أحدد مكان الدواء على الرف؟'] },
+  { re: /^\/inventory/, title: 'المخزون الدوائي', text: 'قائمة الأدوية مع المتاح وأقرب انتهاء ومكان الرف. من الأعلى: «صرف» (يختار الدفعة الأقرب انتهاءً تلقائياً)، «استلام» لإدخال دفعة جديدة، و«دواء جديد».', ask: ['كيف أصرف دواء؟', 'كيف أستلم دفعة جديدة؟', 'ما النواقص الآن؟'] },
+  { re: /^\/movements/, title: 'حركة الأدوية والجرد', text: 'سجل كل حركة استلام وصرف وتحويل وتخلص، وجلسات الجرد الدوري مع اعتماد الفروقات.', ask: ['كيف أبدأ جرداً؟'] },
+  { re: /^\/prescriptions/, title: 'الوصفات الطبية', text: 'تصنيف كل دواء: بدون وصفة، بوصفة، أو مراقب، وسجل كل صرف تم بوصفة مع رقمها والطبيب الواصف.', ask: ['ما الأدوية التي تحتاج وصفة طبية؟'] },
+  { re: /^\/expiry/, title: 'متابعة الصلاحية', text: 'الدفعات المنتهية والتي تنتهي خلال 30 و60 و90 يوماً، مع إمكانية إنشاء تقرير تخلص منها مباشرة.', ask: ['ما الأدوية التي تنتهي خلال 60 يوماً؟', 'كيف أنشئ تقرير تخلص؟'] },
+  { re: /^\/barcode/, title: 'إدارة الباركود', text: 'امسح الباركود بالكاميرا أو اكتبه لعرض الدواء ورصيده، أو اربط باركوداً جديداً بدواء.', ask: ['كيف أربط باركود بدواء؟'] },
+  { re: /^\/disposal/, title: 'تقارير التخلص', text: 'تقرير إلكتروني يُملأ من الدفعة نفسها ثم يمر بالمراجعة والاعتماد والإحالة والاستلام حتى الإغلاق، مع المرفقات وسجل كامل.', ask: ['ما تقارير التخلص المنتظرة؟', 'كيف أنشئ تقرير تخلص؟'] },
+  { re: /^\/approvals|^\/tasks/, title: 'المهام والموافقات', text: 'كل ما ينتظرك: تقارير للمراجعة أو الاعتماد، تحويلات، طلبات شراء، جرد، وانحرافات حرارية.', ask: ['ما مهامي المعلقة؟'] },
+  { re: /^\/transfers/, title: 'التحويل بين الفروع', text: 'طلب تحويل يحجز الكمية، ثم اعتماد وإرسال واستلام مع تسجيل أي فرق.', ask: ['كيف أحوّل دواء لفرع آخر؟', 'ما التحويلات المفتوحة؟'] },
+  { re: /^\/procurement/, title: 'الشراء والتوريد', text: 'اقتراحات الشراء حسب الحد الأدنى والاستهلاك، وطلبات الشراء من الإنشاء حتى الاستلام، وأداء الموردين.', ask: ['ماذا أطلب من المورد؟', 'اعرض طلبات الشراء غير المكتملة'] },
+  { re: /^\/recalls/, title: 'المسحوبة والمسترجعة', text: 'تسجيل إشعار سحب تشغيلة، وعزلها في كل الفروع تلقائياً، ومتابعة إرجاعها.', ask: ['هل يوجد سحب مفتوح؟'] },
+  { re: /^\/storage/, title: 'ظروف التخزين', text: 'قراءات الحرارة للثلاجات والمخازن، والانحرافات الحرارية وتقييم الدفعات المتأثرة.', ask: ['هل يوجد انحراف حرارة؟'] },
+  { re: /^\/shifts/, title: 'تسليم المناوبات', text: 'لقطة تلقائية لوضع الوردية (نواقص، انحرافات، مهام) مع ملاحظات المسلِّم والمستلِم.', ask: ['ما مهامي المعلقة؟'] },
+  { re: /^\/forecast/, title: 'التنبؤ بالاحتياجات', text: 'توقع الاستهلاك لكل دواء وفرع بطريقة تُختار حسب كفاية البيانات، مع هامش ثقة ونقطة إعادة الطلب.', ask: ['ما الأدوية المتوقع ارتفاع الطلب عليها؟'] },
+  { re: /^\/waste/, title: 'الهدر والمخزون الراكد', text: 'الهدر الفعلي والمحتمل، والأصناف الراكدة مع اقتراحات نقلها لفروع تستهلكها.', ask: ['ما حجم الهدر هذا العام؟', 'ما الأدوية الراكدة؟'] },
+  { re: /^\/pharmacy-3d/, title: 'الصيدلية ثلاثية الأبعاد', text: 'مجسم للرفوف بأسماء الأدوية المتوفرة في أماكنها. ابحث عن دواء ليُضاء مكانه، واضغط أي علبة لعرض رصيدها وصلاحيتها. الألوان: أخضر متوفر، برتقالي ينتهي قريباً، أحمر فيه منتهٍ، رمادي نافد.', ask: ['وين مكان باراسيتامول؟'] },
+  { re: /^\/reports/, title: 'التقارير والإحصائيات', text: '19 تقريراً بالعرض والطباعة والتصدير، و«ربط Excel»: مصنّف شامل بكل التقارير، أو رابط مباشر يتحدّث داخل Excel.', ask: ['كيف أربط التقارير بملف Excel؟', 'جهز تقرير استهلاك الشهر'] },
+  { re: /^\/org|^\/users|^\/settings/, title: 'إدارة المنصة', text: 'المؤسسات والفروع والأقسام ومواقع التخزين، والمستخدمون والأدوار والصلاحيات، والإعدادات ومسارات الاعتماد.', ask: ['كيف أضيف مستخدماً؟'] },
+];
+// «كيف…؟»: إرشاد بالخطوات وزر للصفحة المناسبة
+const HOWTO: { k: string[]; title: string; href: string; steps: string }[] = [
+  { k: ['مكان الدواء', 'رقم الرف', 'مكان', 'رف', 'الرفوف'], title: 'تحديد مكان الدواء على الرف', href: '/inventory', steps: '1) افتح المخزون الدوائي واضغط اسم الدواء.\n2) في قسم «مكان الرف» اختر الفرع واكتب رقم الرف (مثل A) والمستوى والخانة.\n3) احفظ؛ يظهر المكان في قائمة المخزون وعند الصرف وفي الصيدلية ثلاثية الأبعاد.' },
+  { k: ['تقرير تخلص', 'اتلاف', 'اتخلص', 'تخلص'], title: 'إنشاء تقرير تخلص', href: '/disposal/new', steps: '1) افتح «تقارير التخلص» ثم «تقرير جديد».\n2) أضف الدفعات المنتهية أو التالفة (تُملأ بياناتها تلقائياً) واختر السبب.\n3) أرفق المستندات ثم «حفظ وإرسال للمراجعة».' },
+  { k: ['اكسل', 'excel', 'اكسيل'], title: 'ربط التقارير بـ Excel', href: '/reports?excel=1', steps: '1) افتح «التقارير والإحصائيات» ثم زر «ربط Excel».\n2) نزّل «مصنّف Excel الشامل» لكل التقارير في ملف واحد، أو أنشئ «رابطاً مباشراً» لتقرير.\n3) في Excel: البيانات ← من ويب ← الصق الرابط. بعدها «تحديث الكل» يجلب آخر البيانات.' },
+  { k: ['اصرف', 'صرف', 'الصرف'], title: 'صرف دواء', href: '/inventory', steps: '1) من المخزون الدوائي اضغط «صرف».\n2) اختر الدواء والكمية؛ المنصة تختار الدفعة الأقرب انتهاءً (FEFO) وتعرض مكانها على الرف.\n3) دواء الوصفة يحتاج رقم الوصفة والطبيب الواصف، ثم «تأكيد الصرف».' },
+  { k: ['استلم', 'استلام', 'وارد', 'دفعه جديده'], title: 'استلام دفعة', href: '/inventory', steps: '1) من المخزون الدوائي اضغط «استلام».\n2) اختر الدواء، رقم التشغيلة، تاريخ الانتهاء، الكمية وموقع التخزين.\n3) احفظ؛ تُسجّل الحركة ويتحدث الرصيد فوراً.' },
+  { k: ['تحويل', 'احول', 'انقل'], title: 'تحويل دواء لفرع آخر', href: '/transfers', steps: '1) افتح «التحويل بين الفروع» ثم «طلب تحويل».\n2) اختر الفرع المرسِل والأدوية والكميات (تُحجز تلقائياً).\n3) بعد الاعتماد يُرسل ثم يؤكد الفرع المستلم الاستلام.' },
+  { k: ['طلب شراء', 'المورد', 'اشتري', 'شراء'], title: 'إنشاء طلب شراء', href: '/procurement', steps: '1) افتح «الشراء والتوريد».\n2) راجع «اقتراحات الشراء» أو أنشئ طلباً جديداً واختر المورد.\n3) أرسله للاعتماد ثم سجّل الاستلام عند الوصول.' },
+  { k: ['جرد'], title: 'جرد المخزون', href: '/movements', steps: '1) افتح «حركة الأدوية والجرد» ثم «جرد جديد».\n2) أدخل الكميات الفعلية.\n3) أرسل الجرد ليعتمد المسؤول الفروقات.' },
+  { k: ['باركود'], title: 'استخدام الباركود', href: '/barcode', steps: '1) افتح «إدارة الباركود».\n2) امسح بالكاميرا أو اكتب الرقم.\n3) إن لم يكن مرتبطاً اختر الدواء واضغط «ربط».' },
+  { k: ['حراره', 'قراءه', 'ثلاجه'], title: 'تسجيل قراءة حرارة', href: '/storage', steps: '1) افتح «ظروف التخزين».\n2) اختر الموقع واضغط «تسجيل قراءة».\n3) أي قراءة خارج الحدود تفتح انحرافاً تلقائياً للتقييم.' },
+  { k: ['مناوبه', 'ورديه', 'تسليم'], title: 'تسليم المناوبة', href: '/shifts', steps: '1) افتح «تسليم المناوبات» ثم «تسليم جديد».\n2) راجع اللقطة التلقائية وأضف ملاحظاتك.\n3) أرسلها ليستلمها الزميل.' },
+  { k: ['وصفه'], title: 'تصنيف الوصفات', href: '/prescriptions', steps: '1) من بطاقة الدواء اختر «تصنيف الصرف».\n2) عند الصرف يطلب النظام بيانات الوصفة تلقائياً للأدوية التي تحتاجها.' },
+  { k: ['مستخدم', 'صلاحيه', 'موظف'], title: 'إضافة مستخدم', href: '/users', steps: '1) افتح «المستخدمون والصلاحيات» ثم «مستخدم جديد».\n2) اختر الدور والفرع.\n3) تُنشأ كلمة مرور مؤقتة يغيرها المستخدم عند أول دخول.' },
+  { k: ['كلمه المرور', 'كلمه السر', 'الباسورد'], title: 'تغيير كلمة المرور', href: '/account', steps: '1) افتح «حسابي» من القائمة.\n2) أدخل كلمة المرور الحالية والجديدة (10 أحرف على الأقل، حروف وأرقام).' },
+  { k: ['تقرير', 'تقارير'], title: 'التقارير', href: '/reports', steps: '1) افتح «التقارير والإحصائيات» واختر التقرير والفترة والفرع.\n2) اطبعه أو صدّره إلى Excel أو CSV.' },
+];
+
+async function answer(tx: Transaction<any>, req: FastifyRequest, message: string, page?: string): Promise<Answer> {
   const t = norm(message); const p = req.auth!.permissions; const sc = req.auth!.branchScope ?? null;
   const scopeNote = sc ? 'ضمن فروعك المصرّح بها' : 'على مستوى المؤسسة';
   const deny = (what: string): Answer => ({ text: `ليست لديك صلاحية الاطلاع على ${what}. هذا يتبع دورك في المؤسسة.`, sources: [], tool: 'permission_denied' });
@@ -36,11 +78,36 @@ async function answer(tx: Transaction<any>, req: FastifyRequest, message: string
 
   if (has(t, ['مساعده', 'ماذا تستطيع', 'وش تقدر', 'ايش تقدر', 'help', 'مرحبا', 'السلام عليكم', 'هلا']) && !med)
     return { tool: 'help', sources: [], text: 'أجيب من بيانات المنصة مباشرة وضمن صلاحياتك. جرّب مثلاً:',
-      suggestions: ['كم رصيد باراسيتامول؟', 'ما الأدوية التي تنتهي خلال 30 يوماً؟', 'ما النواقص الآن؟', 'توقع استهلاك أموكسيسيلين الشهر القادم', 'ما مهامي المعلقة؟', 'ما حجم الهدر هذا العام؟', 'هل يوجد انحراف حرارة؟', 'ماذا أطلب من المورد؟'] };
+      suggestions: ['كم رصيد باراسيتامول؟', 'وين مكان أموكسيسيلين؟', 'ما الأدوية التي تنتهي خلال 30 يوماً؟', 'ما النواقص الآن؟', 'كيف أنشئ تقرير تخلص؟', 'كيف أربط التقارير بملف Excel؟', 'ما مهامي المعلقة؟', 'اشرح هذه الصفحة'] };
 
   // ضابط: لا تشخيص ولا توصيات علاجية
   if (has(t, ['جرعه', 'جرعة', 'اعالج', 'علاج', 'تشخيص', 'اعراض', 'المريض ياخذ', 'هل يناسب', 'حامل', 'تداخل دوائي', 'بديل علاجي']))
     return { tool: 'clinical_refusal', sources: [], text: 'لا أقدّم تشخيصاً أو توصيات علاجية أو جرعات. أنا مساعد إداري لبيانات المخزون والتقارير. للقرار السريري ارجع إلى المراجع المعتمدة والطبيب أو الصيدلي المسؤول.' };
+  // الصفحة الحالية
+  if (page && has(t, ['هذه الصفحه', 'هذي الصفحه', 'الصفحه الحاليه', 'اشرح الصفحه', 'وش هذي', 'ايش هذي', 'وش اسوي هنا', 'ماذا افعل هنا', 'اشرح لي'])) {
+    const pg = PAGES.find((x) => x.re.test(page));
+    if (pg) return { tool: 'page_help', sources: [], text: `«${pg.title}»: ${pg.text}`, suggestions: pg.ask };
+  }
+  // مكان الدواء على الرف
+  if (med && has(t, ['وين', 'اين', 'مكان', 'موقع', 'رف', 'الرف', 'محطوط', 'القى'])) {
+    if (!p.has('inventory.view')) return deny('المخزون');
+    const rows = (await sql<any>`SELECT b.name_ar br, s.shelf_no, s.level, s.slot, l.name_ar loc, coalesce(v.qty_available,0) qty
+      FROM midad.medicine_shelf_slots s JOIN midad.branches b ON b.id = s.branch_id LEFT JOIN midad.storage_locations l ON l.id = s.location_id
+      LEFT JOIN midad.v_branch_medicine_stock v ON v.medicine_id = s.medicine_id AND v.branch_id = s.branch_id
+      WHERE s.medicine_id = ${med.id} AND (${sc}::uuid[] IS NULL OR s.branch_id = ANY(${sc}::uuid[])) ORDER BY 1`.execute(tx)).rows;
+    if (!rows.length) return { tool: 'shelf', sources: ['أماكن الأدوية على الرفوف'], text: `لم يُحدَّد مكان «${med.name_ar}» على الرفوف بعد ${scopeNote}. يمكن تحديده من بطاقة الدواء.`, links: [{ label: 'بطاقة الدواء', href: `/inventory/${med.id}` }] };
+    const one = rows.length === 1 ? rows[0] : null;
+    return { tool: 'shelf', sources: ['أماكن الأدوية على الرفوف', 'الأرصدة المتاحة'],
+      text: one ? `«${med.name_ar}» في ${one.br}: رف ${one.shelf_no} · المستوى ${one.level} · الخانة ${one.slot}${one.loc ? ` (${one.loc})` : ''}. المتاح ${fmt(one.qty)} ${med.unit}.` : `أماكن «${med.name_ar}» في الفروع:`,
+      table: one ? undefined : { columns: ['الفرع', 'الرف', 'المستوى', 'الخانة', 'الموقع', 'المتاح'], rows: rows.map((r: any) => [r.br, r.shelf_no, r.level, r.slot, r.loc ?? '', fmt(r.qty)]) },
+      links: [{ label: 'أظهره في الصيدلية ثلاثية الأبعاد', href: `/pharmacy-3d?medicine=${med.id}` }, { label: 'بطاقة الدواء', href: `/inventory/${med.id}` }] };
+  }
+  // «كيف…؟» إرشاد بالخطوات
+  if (has(t, ['كيف', 'طريقه', 'خطوات', 'وين القى', 'اين اجد', 'وين اروح', 'ابي اسوي', 'ابغي اسوي', 'ابغا اسوي', 'كيفيه'])) {
+    const h = HOWTO.find((x) => has(t, x.k));
+    if (h) return { tool: 'howto', sources: [], text: `${h.title}:\n${h.steps}`, links: [{ label: `افتح: ${h.title}`, href: h.href }] };
+  }
+  if (!med && has(t, ['الرفوف', 'رفوف', 'ثلاثي الابعاد', '3d', 'مجسم'])) return { tool: 'shelves', sources: [], text: 'كل أدوية الفرع في أماكنها على الرفوف تظهر في «الصيدلية ثلاثية الأبعاد»، ويمكن البحث عن أي دواء ليُضاء مكانه.', links: [{ label: 'الصيدلية ثلاثية الأبعاد', href: '/pharmacy-3d' }] };
   if (has(t, ['تقرير استهلاك', 'جهز تقرير', 'جهز لي تقرير', 'تقرير الشهر'])) {
     if (!p.has('reports.view')) return deny('التقارير');
     const first = new Date(); first.setDate(1); const from = first.toISOString().slice(0, 10), to = new Date().toISOString().slice(0, 10);
@@ -205,7 +272,7 @@ async function answer(tx: Transaction<any>, req: FastifyRequest, message: string
       table: rows.length ? { columns: ['الفرع', 'المتاح', 'إجمالي الرصيد', 'منتهي', 'معزول/مسحوب', 'أقرب انتهاء'], rows: rows.map((r: any) => [r.br, fmt(r.qty_available), fmt(r.qty_on_hand), fmt(r.qty_expired), fmt(r.qty_quarantined), d10(r.nearest_expiry)]) } : undefined,
       links: [{ label: 'تفاصيل الدواء', href: `/inventory/${med.id}` }] };
   }
-  return { tool: 'unknown', sources: [], text: 'لم أفهم السؤال بما يكفي للإجابة من بيانات المنصة. أستطيع الإجابة عن: الأرصدة، الصلاحية، النواقص، الاستهلاك، التنبؤ، الهدر، الراكد، التحويلات، الشراء، التخلص، الحرارة، السحب، ومهامك.',
+  return { tool: 'unknown', sources: [], text: 'لم أفهم السؤال بما يكفي للإجابة من بيانات المنصة. أستطيع الإجابة عن: الأرصدة، مكان الدواء على الرف، الصلاحية، النواقص، الاستهلاك، التنبؤ، الهدر، الراكد، التحويلات، الشراء، التخلص، الحرارة، السحب، ومهامك، وأشرح «كيف» تنفذ أي عملية في المنصة.',
     suggestions: ['كم رصيد أنسولين غلارجين؟', 'ما الذي ينتهي خلال 60 يوماً؟', 'ما النواقص؟', 'ما مهامي؟'] };
 }
 
@@ -227,13 +294,13 @@ export async function assistantRoutes(app: FastifyInstance) {
   });
   app.post('/api/assistant/ask', auth, async (req) => {
     requirePermission(req, 'assistant.use');
-    const b = z.object({ message: z.string().trim().min(1, 'اكتب سؤالك').max(500), conversationId: uuid.optional().nullable() }).parse(req.body);
+    const b = z.object({ message: z.string().trim().min(1, 'اكتب سؤالك').max(500), conversationId: uuid.optional().nullable(), page: z.string().max(200).regex(/^\/[\w\-/]*$/).optional() }).parse(req.body);
     return withTenant(tenant(req), async (tx) => {
       let convId = b.conversationId;
       if (convId) { const c = await tx.selectFrom('assistant_conversations').select('id').where('id', '=', convId).where('user_id', '=', req.auth!.userId).executeTakeFirst(); if (!c) throw NotFound('المحادثة غير موجودة'); }
       else convId = (await tx.insertInto('assistant_conversations').values({ institution_id: req.auth!.institutionId, user_id: req.auth!.userId, title: b.message.slice(0, 60) }).returning('id').executeTakeFirstOrThrow()).id;
       await tx.insertInto('assistant_messages').values({ institution_id: req.auth!.institutionId, conversation_id: convId, role: 'user', content: b.message, engine: 'rules' }).execute();
-      const a = await answer(tx, req, b.message);
+      const a = await answer(tx, req, b.message, b.page);
       const at = new Date().toISOString();
       const m = await tx.insertInto('assistant_messages').values({ institution_id: req.auth!.institutionId, conversation_id: convId, role: 'assistant', content: a.text, tool_name: a.tool,
         tool_args: JSON.stringify({ table: a.table ?? null, links: a.links ?? [], suggestions: a.suggestions ?? [] }), data_sources: JSON.stringify({ sources: a.sources, at }), engine: 'rules' }).returning('id').executeTakeFirstOrThrow();
