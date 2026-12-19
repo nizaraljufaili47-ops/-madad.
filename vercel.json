@@ -19,7 +19,11 @@
       "destination": "/pitch/index.html"
     },
     {
-      "source": "/((?!api/|assets/|brand/|pitch/|favicon.svg).*)",
+      "source": "/interview",
+      "destination": "/interview/index.html"
+    },
+    {
+      "source": "/((?!api/|assets/|brand/|pitch/|interview/|favicon.svg).*)",
       "destination": "/index.html"
     }
   ],
